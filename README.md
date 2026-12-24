@@ -69,7 +69,7 @@ make setup-linux
 sudo bash deps/downloads/ArrayFire-v3.10.0-Linux-x64.sh --include-subdir --prefix=/opt
 ```
 
-L'installazione così configurata usa `/opt/arrayfire`, il percorso predefinito del Makefile. Compila e avvia:
+Il Makefile rileva automaticamente sia `/opt/arrayfire` sia la cartella `/opt/ArrayFire-3.10.0-Linux` creata dall'installer. Compila e avvia:
 
 ```bash
 make build
@@ -87,7 +87,7 @@ Per eventuali dipendenze di sistema aggiuntive, consulta le [istruzioni di insta
 1. `AF_DIR` passato a `make`.
 2. `AF_DIR` definito nell'ambiente.
 3. `AF_PATH` definito nell'ambiente.
-4. Il percorso standard: `C:/Program Files/ArrayFire/v3` su Windows, `/opt/arrayfire` su Linux.
+4. Il percorso standard: `C:/Program Files/ArrayFire/v3` su Windows; su Linux, `/opt/arrayfire` oppure `/opt/ArrayFire-3.10.0-Linux` se presente.
 
 Esempi di percorsi personalizzati:
 

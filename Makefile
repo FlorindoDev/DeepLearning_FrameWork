@@ -4,7 +4,7 @@ CFLAGS = -std=c17 -Wall -Wextra -O2
 ifeq ($(OS),Windows_NT)
 	AF_DEFAULT_DIR = C:/Program Files/ArrayFire/v3
 else
-	AF_DEFAULT_DIR = /opt/arrayfire
+	AF_DEFAULT_DIR = $(if $(wildcard /opt/arrayfire/include/arrayfire.h),/opt/arrayfire,$(if $(wildcard /opt/ArrayFire-3.10.0-Linux/include/arrayfire.h),/opt/ArrayFire-3.10.0-Linux,/opt/arrayfire))
 	LDLIBS_EXTRA = -lm
 	AF_RUNTIME_LIB_DIR = $(if $(filter /%,$(firstword $(AF_LIB_DIR))),$(AF_LIB_DIR),$(CURDIR)/$(AF_LIB_DIR))
 	LDFLAGS_EXTRA = -Wl,--disable-new-dtags,-rpath,"$(AF_RUNTIME_LIB_DIR)"
