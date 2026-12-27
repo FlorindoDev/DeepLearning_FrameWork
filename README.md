@@ -23,7 +23,7 @@
 - [Memoria e limiti attuali](#memoria-e-limiti-attuali)
 
 > [!NOTE]
-> I test, il caricamento dei dati e il `main` sono stati realizzati con l'aiuto dell'intelligenza artificiale. La maggior parte del resto del codice è stata scritta a mano, perché il progetto è pensato per imparare.
+> I **test**, il **caricamento dei dati**, il **`main`**, il **Makefile** e gli **script** sono stati realizzati con l'aiuto dell'intelligenza artificiale. Il **resto del codice è stato scritto a mano**, con un utilizzo minimo dell'AI. Il progetto ha uno **scopo didattico**: approfondire la backpropagation tramite AutoGrad e la costruzione da zero di reti neurali.
 
 ## README dei moduli
 
