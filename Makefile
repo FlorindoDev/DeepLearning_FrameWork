@@ -19,15 +19,39 @@ CPPFLAGS = -I"$(AF_DIR)/include"     			#serve per trovare i file include
 LDFLAGS = -L"$(AF_LIB_DIR)" $(LDFLAGS_EXTRA)	#percorsi delle librerie per linking e runtime
 LDLIBS = -lafcpu $(LDLIBS_EXTRA)				#serve per far trovare la singola libreria(in c ci sono i .lib)
 
+ifeq ($(OS),Windows_NT)
+TARGET = frame_work.exe
+TEST_TARGET = framework_tests.exe
+TEST_COMMAND = .\$(TEST_TARGET)
+else
 TARGET = frame_work
-OBJ = main.o graph.o activation_function.o loss.o backpropagation.o MLP.o optimizer.o
+TEST_TARGET = framework_tests
+TEST_COMMAND = ./$(TEST_TARGET)
+endif
 
-#$@  nome dell’obiettivo da generare.
-#$<  nome della prima dipendenza.
+LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c \
+              activation_functions/activation_function.c loss/loss.c \
+              models/MLP/MLP.c optimizers/optimizer.c
+LIB_HEADERS = $(wildcard container/*.h autograd/*.h activation_functions/*.h loss/*.h models/MLP/*.h optimizers/*.h) general.h
+TEST_SOURCES = tests/test_runner.c tests/test_common.c tests/graph_fixture.c \
+               tests/test_operations.c tests/test_graph_classic.c \
+               tests/test_graph_shared.c tests/test_batches.c
+TEST_HEADERS = $(wildcard tests/*.h)
 
-.PHONY: all build rebuild cleanAll clean setup-windows setup-linux
+.PHONY: all build test rebuild cleanAll clean setup-windows setup-linux
+
+all: build
 
 build: $(TARGET)
+
+$(TARGET): main.c data/mnist_loader.c data/mnist_loader.h $(LIB_SOURCES) $(LIB_HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) main.c data/mnist_loader.c $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
+
+$(TEST_TARGET): $(TEST_SOURCES) $(TEST_HEADERS) $(LIB_SOURCES) $(LIB_HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(TEST_SOURCES) $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
+
+test: $(TEST_TARGET)
+	$(TEST_COMMAND)
 
 setup-windows:
 	cmd /c "scripts\download_arrayfire.bat"
@@ -39,41 +63,16 @@ rebuild:
 	$(MAKE) cleanAll
 	$(MAKE) build
 
-$(TARGET): $(OBJ)
-	$(CC) $(LDFLAGS) $^ -o $@ $(LDLIBS)
-
-main.o: main.c autograd/graph.h loss/loss.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-graph.o: autograd/graph.c autograd/graph.h loss/loss.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-activation_function.o: activation_functions/activation_function.c activation_functions/activation_function.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-loss.o: loss/loss.c loss/loss.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-backpropagation.o: autograd/backpropagation.c autograd/backpropagation.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-MLP.o: models/MLP/MLP.c models/MLP/MLP.h general.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-optimizer.o: optimizers/optimizer.c optimizers/optimizer.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-cleanAll:
-ifeq ($(OS),Windows_NT)
-	powershell.exe -NoProfile -Command "Get-ChildItem -Path './*' -Include '*.o', '$(TARGET)' -File | Remove-Item -Force -ErrorAction Stop"
-else
-	$(RM) $(OBJ) $(TARGET)
-endif
-
 clean:
 ifeq ($(OS),Windows_NT)
 	powershell.exe -NoProfile -Command "Get-ChildItem -Path './*' -Include '*.o' -File | Remove-Item -Force -ErrorAction Stop"
 else
-	$(RM) $(OBJ)
+	$(RM) *.o
 endif
 
+cleanAll: clean
+ifeq ($(OS),Windows_NT)
+	powershell.exe -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue '$(TARGET)', '$(TEST_TARGET)'"
+else
+	$(RM) $(TARGET) $(TEST_TARGET)
+endif
