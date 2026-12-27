@@ -121,7 +121,7 @@ static double evaluate_loss(const graph_data* data, int shared){
     return result;
 }
 
-void graph_check_gradients(const graph_data* data, int shared){
+double graph_check_gradients(const graph_data* data, int shared){
     test_graph graph = graph_create(data, shared);
     node* roots[] = {graph.loss};
     vector leaves = {.nodes = roots, .size = 1, .length = 1};
@@ -132,6 +132,7 @@ void graph_check_gradients(const graph_data* data, int shared){
     const int counts[] = {4, 4, 2, 4, 2, 4, 2};
     const int rows[] = {2, 2, 1, 2, 1, 2, 1};
     int groups = shared ? 7 : 5;
+    double max_error = 0;
     for(int group = 0; group < groups; group++){
         double actual[4];
         test_assert(params[group]->gradiente_input_1 != NULL, names[group]);
@@ -146,10 +147,13 @@ void graph_check_gradients(const graph_data* data, int shared){
             pos[group][i] += 1e-6;
             neg[group][i] -= 1e-6;
             double numerical = (evaluate_loss(&plus, shared) - evaluate_loss(&minus, shared)) / 2e-6;
+            double error = fabs(actual[i] - numerical);
+            if(error > max_error) max_error = error;
             char label[80];
             snprintf(label, sizeof label, "gradiente %s[%d]", names[group], i);
             test_close(actual[i], numerical, 2e-6, label);
         }
     }
     graph_free(&graph);
+    return max_error;
 }

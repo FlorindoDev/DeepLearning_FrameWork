@@ -19,6 +19,6 @@ graph_data graph_default_data(void);
 test_graph graph_create(const graph_data* data, int shared);
 void graph_free(test_graph* graph);
 void graph_check_forward(const test_graph* graph, const graph_data* data, int shared);
-void graph_check_gradients(const graph_data* data, int shared);
+double graph_check_gradients(const graph_data* data, int shared);
 
 #endif

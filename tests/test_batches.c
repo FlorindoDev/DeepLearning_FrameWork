@@ -26,6 +26,7 @@ static void train_manually(vector* graph, af_array target){
 }
 
 void test_batches(void){
+    test_begin("Training con mini-batch");
     int dimensions[] = {2, 2};
     const double x[] = {0.2, 0.5, 0.8, 0.8, 0.1, 0.4};
     const double y[] = {1, 0, 1, 0, 1, 0};
@@ -42,6 +43,9 @@ void test_batches(void){
     test_array_close(loop->nodes[1]->valore, expected_bias, 1, 2, "mini-batch: bias");
     test_array_close(loop->nodes[2]->valore, x, 3, 2, "mini-batch: input ripristinato");
     test_assert(loop->nodes[2]->childs == NULL, "mini-batch: operazioni liberate");
+    test_pass("2 epoche, 3 esempi e batch da 2: confrontati pesi, bias e input.");
+
+    test_begin("Training: zero epoche e batch completo");
     train_loop(CROSS_ENTROPY, target, loop, RELU, 0, 2);
     test_array_close(loop->nodes[0]->valore, expected_weights, 2, 2, "zero epoche");
 
@@ -52,5 +56,5 @@ void test_batches(void){
     test_array_close(loop->nodes[0]->valore, expected_weights, 2, 2, "batch più grande del dataset");
     _free_mlp(loop); _free_mlp(manual);
     af_release_array(input); af_release_array(target);
-    puts("OK: mini-batch, ultimo batch parziale e ripristino input");
+    test_pass("Nessun aggiornamento con zero epoche; batch grande come train singolo.");
 }

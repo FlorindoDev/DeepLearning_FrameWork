@@ -4,7 +4,11 @@
 #include "../models/MLP/MLP.h"
 
 #define TEST_TOLERANCE 1e-6
+#define TEST_TOTAL 10
 
+void test_begin(const char* name);
+void test_pass(const char* detail);
+void test_summary(void);
 void test_assert(int condition, const char* message);
 void test_close(double actual, double expected, double tolerance, const char* message);
 af_array test_array(const double* values, dim_t rows, dim_t columns);

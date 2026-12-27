@@ -3,6 +3,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static int started = 0;
+static int passed = 0;
+
+void test_begin(const char* name){
+    started++;
+    printf("[%d/%d] %s... ", started, TEST_TOTAL, name);
+    fflush(stdout);
+}
+
+void test_pass(const char* detail){
+    passed++;
+    printf("OK\n       %s\n", detail);
+}
+
+void test_summary(void){
+    test_assert(started == TEST_TOTAL && passed == TEST_TOTAL, "numero di test completati");
+    printf("\nTutti i %d test sono passati.\n", passed);
+}
+
 void test_assert(int condition, const char* message){
     if(!condition){
         fprintf(stderr, "ERRORE: %s\n", message);

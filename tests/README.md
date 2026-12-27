@@ -18,7 +18,7 @@ Dalla cartella principale del progetto:
 make test
 ```
 
-Il comando compila ed esegue `framework_tests`. Ogni gruppo stampa `OK` se passa; al primo errore mostra il controllo fallito e termina con un codice diverso da zero. Serve ArrayFire, come per il resto del progetto.
+Il comando compila ed esegue `framework_tests`. Ogni test mostra il proprio numero, cosa controlla e `OK` se passa. I controlli sui gradienti mostrano anche il numero di derivate confrontate e l'errore massimo rispetto alla differenza finita. Al primo errore il programma mostra il controllo fallito e termina con un codice diverso da zero. Serve ArrayFire, come per il resto del progetto.
 
 ## Grafo 1: MLP classica
 
