@@ -30,6 +30,8 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
         weight_gradient(pre_node, cur_node);
     }else if(cur_node->tipo == TYPE_BIAS){
         bias_gradient(pre_node, cur_node);
+    }else if(cur_node->tipo == TYPE_INPUT){
+        input_gradient(pre_node, cur_node);
     }
 
     switch (cur_node->operazione){
@@ -144,6 +146,22 @@ void weight_gradient(node* pre_node, node* cur_node){
     af_matmul(&gradiente, valore_input, pre_node->gradiente, AF_MAT_TRANS, AF_MAT_NONE);
     
     af_release_array(valore_input);
+    _accumulate_gradient(cur_node, gradiente);
+}
+
+void input_gradient(node* pre_node, node* cur_node){
+    node* weight = _other_father(pre_node, cur_node);
+    if(weight == NULL) return;
+
+    af_array valore_weight = 0, gradiente = 0;
+    af_dtype tipo;
+    af_get_type(&tipo, pre_node->gradiente);
+    af_cast(&valore_weight, weight->valore, tipo);
+
+    // Y = X * W: grad(X) = grad(Y)*W^T.
+    af_matmul(&gradiente, pre_node->gradiente,valore_weight, AF_MAT_NONE,AF_MAT_TRANS);
+    
+    af_release_array(valore_weight);
     _accumulate_gradient(cur_node, gradiente);
 }
 

@@ -12,7 +12,7 @@
 enum {
     PIXEL = 784, CLASSI = 10,
     NASCOSTI_1 = 1024, NASCOSTI_2 = 512, NASCOSTI_3 = 256, NASCOSTI_4 = 128,
-    BATCH = 32, EPOCHE = 30
+    BATCH = 32, EPOCHE = 2
 };
 
 typedef struct {
@@ -411,7 +411,8 @@ static void test_struttura_forward(void)
 */
 
 static double loss_grafo_test(array_node* graph, af_array target, int due_loss,
-                              const double* bias_ramo, double gradienti[5][12], int mostra_grafo)
+                              const double* bias_ramo, double gradienti[5][12],
+                              double* gradiente_input, int mostra_grafo)
 {
     node* output = forward_grafo_test(graph);
     node* condiviso = output->father_left;  // N9: logits prima della softmax.
@@ -434,14 +435,19 @@ static double loss_grafo_test(array_node* graph, af_array target, int due_loss,
     double totale = 0.0;
     for (int i = 0; i < foglie.length; ++i) totale += scalare(foglie.node[i]->valore);
 
-    if (gradienti != NULL) {
+    if (gradienti != NULL || gradiente_input != NULL) {
         backwards(&foglie, target);
-        for (int i = 0; i < 4 + due_loss; ++i) {
+        for (int i = 0; gradienti != NULL && i < 4 + due_loss; ++i) {
             node* parametro = i < 4 ? graph->node[i] : ramo[0];
             verifica_forma(parametro->gradiente, i < 4 ? TEST_FORME[i][0] : 1,
                             i < 4 ? TEST_FORME[i][1] : 2);
             verifica(af_get_data_ptr(gradienti[i], parametro->gradiente) == AF_SUCCESS,
                      "Lettura dei gradienti.");
+        }
+        if (gradiente_input != NULL) {
+            verifica_forma(graph->node[4]->gradiente, 3, 3);
+            verifica(af_get_data_ptr(gradiente_input, graph->node[4]->gradiente) == AF_SUCCESS,
+                     "Lettura del gradiente dell'input.");
         }
     }
 
@@ -461,7 +467,7 @@ static void test_gradienti(int due_loss)
     array_node* graph = grafo_test();
     af_array target = matrice(TEST_Y, 3, 2);
     double gradienti[5][12], bias_ramo[] = {0.1, -0.2};
-    loss_grafo_test(graph, target, due_loss, bias_ramo, gradienti, due_loss);
+    loss_grafo_test(graph, target, due_loss, bias_ramo, gradienti, NULL, due_loss);
     const double epsilon = 1e-6;
     double massimo_errore = 0.0;
     int verificati = 0;
@@ -473,11 +479,11 @@ static void test_gradienti(int due_loss)
             double originale = valori[j];
             valori[j] = originale + epsilon;
             if (i < 4) imposta_parametro(graph, i, valori);
-            double piu = loss_grafo_test(graph, target, due_loss, i == 4 ? valori : bias_ramo, NULL, 0);
+            double piu = loss_grafo_test(graph, target, due_loss, i == 4 ? valori : bias_ramo, NULL, NULL, 0);
 
             valori[j] = originale - epsilon;
             if (i < 4) imposta_parametro(graph, i, valori);
-            double meno = loss_grafo_test(graph, target, due_loss, i == 4 ? valori : bias_ramo, NULL, 0);
+            double meno = loss_grafo_test(graph, target, due_loss, i == 4 ? valori : bias_ramo, NULL, NULL, 0);
 
             valori[j] = originale;
             if (i < 4) imposta_parametro(graph, i, valori);
@@ -494,6 +500,45 @@ static void test_gradienti(int due_loss)
     libera_grafo(graph);
     af_release_array(target);
     printf("[OK] %d gradienti; errore massimo %.3g.\n", verificati, massimo_errore);
+}
+
+static void test_gradiente_input(int due_loss)
+{
+    banner(due_loss ? "TEST INPUT - DUE LOSS" : "TEST INPUT - UNA LOSS");
+    array_node* graph = grafo_test();
+    af_array target = matrice(TEST_Y, 3, 2);
+    double gradienti[9], valori[9];
+    const double epsilon = 1e-6;
+    double massimo_errore = 0.0;
+
+    loss_grafo_test(graph, target, due_loss, TEST_PARAMETRI[4], NULL, gradienti, 0);
+    for (int i = 0; i < 9; ++i) valori[i] = TEST_X[i];
+
+    for (int i = 0; i < 9; ++i) {
+        valori[i] = TEST_X[i] + epsilon;
+        af_release_array(graph->node[4]->valore);
+        graph->node[4]->valore = matrice(valori, 3, 3);
+        double piu = loss_grafo_test(graph, target, due_loss, TEST_PARAMETRI[4], NULL, NULL, 0);
+
+        valori[i] = TEST_X[i] - epsilon;
+        af_release_array(graph->node[4]->valore);
+        graph->node[4]->valore = matrice(valori, 3, 3);
+        double meno = loss_grafo_test(graph, target, due_loss, TEST_PARAMETRI[4], NULL, NULL, 0);
+
+        valori[i] = TEST_X[i];
+        double numerico = (piu - meno) / (2.0 * epsilon);
+        double errore = fabs(gradienti[i] - numerico);
+        if (!isfinite(gradienti[i]) || errore >= 1e-6)
+            fprintf(stderr, "Input[%d]: gradiente %.12g; numerico %.12g\n",
+                    i, gradienti[i], numerico);
+        verifica(isfinite(gradienti[i]) && isfinite(numerico) && errore < 1e-6,
+                 "Gradiente dell'input errato.");
+        if (errore > massimo_errore) massimo_errore = errore;
+    }
+
+    libera_grafo(graph);
+    af_release_array(target);
+    printf("[OK] 9 gradienti dell'input; errore massimo %.3g.\n", massimo_errore);
 }
 
 static void memoria_in_uso(size_t* bytes, size_t* buffers)
@@ -518,7 +563,7 @@ static void test_riuso_grafo(void)
     for (int ciclo = 0; ciclo < 20; ++ciclo) {
         forward_grafo_test(graph);
         forward_grafo_test(graph);
-        loss_grafo_test(graph, target, ciclo % 2, TEST_PARAMETRI[4], gradienti, 0);
+        loss_grafo_test(graph, target, ciclo % 2, TEST_PARAMETRI[4], gradienti, NULL, 0);
         for (int i = 0; i < 5; ++i) {
             node* nodo = graph->node[i];
             verifica(nodo->left == NULL && nodo->right == NULL, "Collegamenti residui nel grafo di test.");
@@ -726,6 +771,8 @@ int main(void)
     test_struttura_forward();
     test_gradienti(0);
     test_gradienti(1);
+    test_gradiente_input(0);
+    test_gradiente_input(1);
     test_riuso_grafo();
     puts("\nTutti i test del grafo sono superati.");
     allena_mnist();

@@ -15,6 +15,7 @@
     void cross_entropy_gradient(node* node, af_array targets);
 
     void weight_gradient(node* pre_node, node* cur_node);
+    void input_gradient(node* pre_node, node* cur_node);
     void bias_gradient(node* pre_node, node* node);
 
 #endif
