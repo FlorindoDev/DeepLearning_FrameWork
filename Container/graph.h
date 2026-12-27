@@ -3,6 +3,7 @@
     #include "../general.h"
     #include "../activation_functions/activation_function.h"
     #include "../loss/loss.h"
+    #include "vector.h"
 
     typedef enum op{
         OP_SUM,
@@ -25,33 +26,23 @@
 
     struct node{
         af_array valore;
-        af_array gradiente;
-        af_array temp;          //per gradienti intermedi usato per dH
+        af_array gradiente_input_1;
+        af_array gradiente_input_2;
         op operazione;
         node_type tipo;
-        node* left;
-        node* right;
-        node* father_left;
-        node* father_right;
+        vector* childs;
+        vector* fathers;
     };
-
-    typedef struct array_node{
-        node** node;
-        int size;
-        int length;
-    } array_node;
 
     // init He
     af_array init_weights(dim_t righe, dim_t colonne);
 
     node* alloc_node(node_type);
-    void init_node(node* nodo, af_array valore,
-                   af_array gradiente, af_array temp, op operazione,
-                   node_type tipo, node* left, node* right,
-                   node* father_left, node* father_right
-                );
+    void init_node(node* nodo, af_array valore, af_array gradiente_input_1, af_array gradiente_input_2, op operazione, node_type tipo, vector* childs, vector* fathers);
+
     node* create_val(af_array,node_type);
     void add_child(node*,node*);
+    vector* find_leaf(vector* nodes, vector* leaf);
 
     node* add_op(node* left_node,node* right_node,af_array target,op);
     node* add_matmul(node*,node*,op);
@@ -60,13 +51,7 @@
     node* add_softmax(node*,op);
     node* add_loss(node*,af_array,af_array (*fun)(af_array,af_array),op);
 
-    void find_leaf(array_node* nodes, array_node* leaf);
-    void find_leaf_helper(node* node,  array_node* leaf);
 
-    int is_node_in_array(array_node*, node*);
-    int is_val(node* node);
-    int have_tow_child(node* father);
-    af_array matrix_map(af_array,double (*fun)(double));
 
     
     
