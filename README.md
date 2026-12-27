@@ -12,7 +12,7 @@
 - [Panoramica e struttura](#panoramica-e-struttura)
 - [Matrici e convenzioni](#matrici-e-convenzioni)
 - [Modulo general](#modulo-general)
-- [Modulo Container: grafo e vettori](#modulo-container-grafo-e-vettori)
+- [Modulo container: grafo e vettori](#modulo-container-grafo-e-vettori)
 - [Modulo AutoGrad: backpropagation](#modulo-autograd-backpropagation)
 - [Modulo activation_functions](#modulo-activation_functions)
 - [Modulo loss](#modulo-loss)
@@ -22,16 +22,18 @@
 - [Modulo setup: Makefile e scripts](#modulo-setup-makefile-e-scripts)
 - [Memoria e limiti attuali](#memoria-e-limiti-attuali)
 
+> [!NOTE]
+> I test, il caricamento dei dati e il `main` sono stati realizzati con l'aiuto dell'intelligenza artificiale. La maggior parte del resto del codice è stata scritta a mano, perché il progetto è pensato per imparare.
+
 ## README dei moduli
 
 | README | Contenuto |
 | --- | --- |
-| [Container](Container/README.md) | Vettori, nodi, collegamenti e gestione della memoria |
+| [container](container/README.md) | Vettori, nodi, collegamenti e gestione della memoria |
 | [AutoGrad](autograd/README.md) | Ipotesi sulle matrici, backward e significato dei gradienti |
+| [Test](tests/README.md) | Grafi verificati, controlli numerici e comando per eseguire i test |
 
 ## Setup ed esecuzione
-
-**Stato attuale:** il progetto è in fase di passaggio al nuovo grafo. Il `Makefile` cerca ancora `autograd/graph.c` e `autograd/graph.h`, ora in `Container`; anche `main.c` usa parti della vecchia API. Di conseguenza `make build` non completa ancora la compilazione. Le istruzioni seguenti descrivono il setup previsto e i comandi da usare una volta aggiornati Makefile e main.
 
 Esegui i comandi dalla cartella principale del progetto. Il programma usa C17 e il backend **CPU** di ArrayFire, collegato con `-lafcpu`.
 
@@ -120,8 +122,6 @@ make build AF_DIR="/home/mario/arrayfire" AF_LIB_DIR="/home/mario/arrayfire/lib6
 
 Su Windows, la cartella delle DLL deve essere presente anche nel `PATH`. Su Linux, il Makefile inserisce nell'eseguibile il percorso di `AF_LIB_DIR` per trovare le librerie a runtime. Se sposti ArrayFire, ricompila indicando il nuovo percorso con `make rebuild`.
 
-Come indicato sopra, questi comandi di compilazione richiedono prima l'aggiornamento del Makefile al nuovo grafo.
-
 ### Dataset MNIST
 
 Il percorso MNIST di `main.c` legge immagini ed etichette da `data/mnist`. Servono questi quattro file **non compressi**:
@@ -142,9 +142,9 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-Il `main.c` è pensato per eseguire i test del grafo e poi il training e la valutazione su MNIST. **Avviare il programma avvia anche il training**; `make build`, invece, compila soltanto.
+`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` parte invece il training MNIST, seguito da una valutazione sul test set dopo ogni epoca.
 
-Al momento `main.c` usa ancora la vecchia API del grafo e deve essere aggiornato prima di poter eseguire questo percorso. Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
+Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
 ## Panoramica e struttura
 
@@ -153,13 +153,14 @@ Il progetto è un framework didattico scritto in C. ArrayFire gestisce le matric
 | Percorso | Responsabilità |
 | --- | --- |
 | [general.h](general.h) | Tipi e funzioni comuni |
-| [Container](Container/README.md) | Nodi del grafo e vettori di puntatori |
+| [container](container/README.md) | Nodi del grafo e vettori di puntatori |
 | [autograd](autograd/README.md) | Backpropagation e calcolo dei gradienti |
 | [activation_functions](activation_functions/activation_function.c) | ReLU, softmax e relative derivate |
 | [loss](loss/loss.c) | Cross entropy e derivata |
 | [optimizers](optimizers/optimizer.c) | Aggiornamento dei parametri con SGD |
 | [models/MLP](models/MLP/MLP.c) | Creazione, forward e training della rete |
-| [main.c](main.c) | Test e percorso MNIST da aggiornare alla nuova API |
+| [main.c](main.c), [data/mnist_loader.c](data/mnist_loader.c) | Configurazione, caricamento e training MNIST |
+| [tests](tests/README.md) | Test delle operazioni, dei grafi e dei mini-batch |
 | [Makefile](Makefile), [scripts](scripts) | Compilazione e download di ArrayFire |
 
 Il legame tra i moduli è questo:
@@ -167,7 +168,7 @@ Il legame tra i moduli è questo:
 ```mermaid
 flowchart TD
     MAIN["main: dati e training"] --> MLP["MLP: costruisce la rete"]
-    MLP --> GRAPH["Container: nodi e grafo"]
+    MLP --> GRAPH["container: nodi e grafo"]
     MLP --> BACK["AutoGrad: gradienti"]
     MLP --> SGD["Optimizer: aggiorna i parametri"]
     GRAPH --> ACT["ReLU e softmax"]
@@ -229,9 +230,9 @@ In generale, l'elemento di riga `r` e colonna `c` si trova nel buffer all'indice
 | `loss_fun` | Seleziona la loss; attualmente `CROSS_ENTROPY` |
 | `stampa_matrice(matrice)` | Stampa una matrice ArrayFire senza rilasciarla |
 
-## Modulo Container: grafo e vettori
+## Modulo container: grafo e vettori
 
-Il modulo [Container](Container/README.md) contiene il grafo e il tipo `vector`.
+Il modulo [container](container/README.md) contiene il grafo e il tipo `vector`.
 
 Un nodo rappresenta un valore, un parametro o il risultato di un'operazione. I suoi **padri** (`fathers`) sono gli ingressi usati per calcolarlo; i suoi **figli** (`childs`) sono i nodi che usano il suo risultato.
 
@@ -245,7 +246,7 @@ flowchart LR
 
 Nel grafo della MLP, il primo padre di un prodotto o di una somma è l'ingresso; il secondo è il peso o il bias. ReLU, softmax e cross entropy hanno un solo padre. Un `vector` conserva puntatori ai nodi e tiene traccia della capacità e del numero di elementi inseriti.
 
-Per funzioni, collegamenti e memoria, consulta il [README di Container](Container/README.md).
+Per funzioni, collegamenti e memoria, consulta il [README di container](container/README.md).
 
 ## Modulo AutoGrad: backpropagation
 
@@ -329,6 +330,7 @@ Il vettore del modello contiene `[peso, bias, ..., input]`. Le operazioni del fo
 | `init_graph` | Crea pesi, bias e nodo input |
 | `forward` | Pulisce le vecchie operazioni e restituisce il nodo softmax |
 | `train` | Esegue forward, loss, backward e aggiornamento SGD |
+| `train_loop` | Ripete `train` su ogni mini-batch, per il numero di epoche indicato |
 | `_clear_mlp` | Libera operazioni e gradienti, conservando parametri e input |
 | `_free_mlp` | Libera il modello e i suoi nodi |
 
@@ -341,9 +343,9 @@ L'esempio usa due feature in input, tre neuroni nel livello nascosto e due class
 
 void esempio_mlp(void){
     int dimensioni[] = {2, 3, 2};
-    dim_t forma[] = {1, 2};  // Un esempio, due feature o classi
-    double dati_input[] = {0.2, 0.8};
-    double dati_target[] = {1.0, 0.0};
+    dim_t forma[] = {2, 2};  // Due esempi, due feature o classi
+    double dati_input[] = {0.2, 0.5, 0.8, 0.1};
+    double dati_target[] = {1.0, 0.0, 0.0, 1.0};
     af_array input = NULL, target = NULL;
 
     af_create_array(&input, dati_input, 2, forma, f64);
@@ -353,8 +355,8 @@ void esempio_mlp(void){
     node* output = forward(modello, RELU);
     stampa_matrice(output->valore);  // Probabilità prima del training
 
-    train(CROSS_ENTROPY, target, modello, RELU);
-    // train ha aggiornato pesi e bias; un nuovo forward usa i nuovi valori.
+    train_loop(CROSS_ENTROPY, target, modello, RELU, 10, 1);
+    // Il training ha aggiornato pesi e bias; un nuovo forward usa i nuovi valori.
     output = forward(modello, RELU);
     stampa_matrice(output->valore);
 
@@ -364,11 +366,23 @@ void esempio_mlp(void){
 }
 ```
 
-`init_graph` conserva un proprio handle dell'input; il chiamante resta responsabile dei propri handle `input` e `target`. Un nodo `output` appartiene al grafo e non va usato dopo il successivo `forward`, `train` o `_free_mlp`, che libera le vecchie operazioni.
+`train_loop` divide per righe l'input presente nel modello e il target: l'ultimo argomento è il numero massimo di esempi per batch. L'ultimo batch può essere più piccolo. Gli esempi sono percorsi nello stesso ordine a ogni epoca. Alla fine viene ripristinato l'input completo e vengono liberate le operazioni e i gradienti dell'ultimo batch.
+
+`init_graph` conserva un proprio handle dell'input; il chiamante resta responsabile dei propri handle `input` e `target`. Un nodo `output` appartiene al grafo e non va usato dopo il successivo `forward`, `train`, `train_loop` con almeno un'epoca o `_free_mlp`, che libera le vecchie operazioni.
 
 ## Modulo main: test e MNIST
 
-[main.c](main.c) contiene test e un percorso di training MNIST scritti per la precedente rappresentazione del grafo. Deve essere aggiornato alla nuova API `vector` prima di poter compilare e verificare l'intero programma.
+[main.c](main.c) carica MNIST, crea una rete `784 → 64 → 10` e la allena con ReLU, softmax e cross entropy. Per default usa 3 epoche, batch da 64, fino a 60.000 esempi di training e 10.000 di test. Dopo ogni epoca stampa loss e accuratezza sul test set.
+
+Puoi indicare valori diversi nell'ordine `epoche`, `batch_size`, `esempi_train`, `esempi_test`. Per esempio, per una prova veloce:
+
+```bash
+./frame_work 2 64 512 128
+```
+
+Il numero di esempi è un limite: se supera quelli disponibili, vengono usati tutti quelli presenti. Il training percorre gli esempi nello stesso ordine a ogni epoca. Il dataset completo di input e target viene caricato in memoria.
+
+I test non sono nel main: `make test` li esegue senza avviare MNIST. I grafi e i controlli sono descritti nel [README dei test](tests/README.md).
 
 ## Modulo setup: Makefile e scripts
 
@@ -378,10 +392,11 @@ Il [Makefile](Makefile) contiene i comandi per setup, compilazione e pulizia. Gl
 | --- | --- |
 | `make setup-windows` | Scarica l'installer per Windows |
 | `make setup-linux` | Scarica l'installer per Linux |
-| `make build` | Compila e collega il programma; attualmente usa ancora i vecchi percorsi del grafo |
+| `make build` | Compila e collega il programma MNIST |
+| `make test` | Compila ed esegue i test separati |
 | `make rebuild` | Pulisce e ricompila |
 | `make clean` | Elimina i file oggetto `.o` |
-| `make cleanAll` | Elimina i file oggetto e `frame_work` |
+| `make cleanAll` | Elimina i file oggetto, `frame_work` e `framework_tests` |
 
 Su Linux il collegamento usa il backend CPU di ArrayFire e `-lm`. I download sono salvati in `deps/downloads`; un file già presente viene riutilizzato. [.gitattributes](.gitattributes) gestisce le terminazioni di riga degli script.
 
@@ -390,6 +405,6 @@ Su Linux il collegamento usa il backend CPU di ArrayFire e `-lm`. I download son
 - Un `vector` contiene puntatori: liberare il vettore non libera automaticamente i nodi. `resize_vector` e `join_vectors` restituiscono nuovi contenitori e liberano quelli originali.
 - `forward` e `train` eliminano le operazioni precedenti. Per conservare una matrice oltre quella pulizia, bisogna mantenere un handle indipendente con `af_retain_array` o `af_copy_array` e rilasciarlo quando non serve più.
 - Il backward segue la struttura della MLP, con input a sinistra e peso o bias a destra. Il comportamento per grafi arbitrari con rami condivisi non è ancora garantito.
-- Il `Makefile` e `main.c` usano ancora parti della vecchia rappresentazione del grafo e vanno aggiornati.
+- Il training MNIST carica input e target completi in memoria; i mini-batch sono ricavati da queste matrici.
 
-Per i dettagli consulta i README di [Container](Container/README.md) e [AutoGrad](autograd/README.md).
+Per i dettagli consulta i README di [container](container/README.md) e [AutoGrad](autograd/README.md).

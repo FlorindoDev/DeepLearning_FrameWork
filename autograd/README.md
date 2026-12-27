@@ -1,6 +1,6 @@
 # AutoGrad: backpropagation
 
-Questo modulo calcola i gradienti della loss risalendo il grafo. La struttura dei nodi e dei collegamenti è descritta nel [README di Container](../Container/README.md).
+Questo modulo calcola i gradienti della loss risalendo il grafo. La struttura dei nodi e dei collegamenti è descritta nel [README di container](../container/README.md).
 
 ## Indice
 
