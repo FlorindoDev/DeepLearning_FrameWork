@@ -1,7 +1,8 @@
 #ifndef MLP_HEADER
     #define MLP_HEADER 0
     #include "../../general.h"
-    #include "../../Container/graph.h"
+    #include "../../container/graph.h"
+    #include "../../container/vector.h"
     #include "../../autograd/backpropagation.h"
 
     // layers[-1] e la dimensione dell'input; layers[0..n-1] sono i livelli.
@@ -21,6 +22,8 @@
     void _update_weights(vector* graph);
 
     void train(loss_fun loss ,af_array target, vector* graph, activation_fun activation);
+    // Divide input e target per righe e ripristina l'input completo alla fine.
+    void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun activation, int epochs, int batch_size);
  
 
 #endif

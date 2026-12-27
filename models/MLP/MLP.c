@@ -120,6 +120,56 @@ void train(loss_fun loss, af_array target, vector* graph, activation_fun activat
     _update_weights(graph);
 }
 
+void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun activation, int epochs, int batch_size){
+    
+    if(epochs <= 0) return;
+    if(graph == NULL || graph->length == 0 || target == NULL || batch_size <= 0){
+        fprintf(stderr, "[!] Input, target o dimensione del batch non validi\n");
+        return;
+    }
+
+    node* input_node = graph->nodes[graph->length - 1];
+    af_array input = input_node->valore;
+    dim_t input_dims[4], target_dims[4];
+
+    if(input == NULL ||
+       af_get_dims(&input_dims[0], &input_dims[1], &input_dims[2], &input_dims[3], input) != AF_SUCCESS ||
+       af_get_dims(&target_dims[0], &target_dims[1], &target_dims[2], &target_dims[3], target) != AF_SUCCESS ||
+       input_dims[0] != target_dims[0] || input_dims[0] == 0 ||
+       input_dims[2] != 1 || input_dims[3] != 1 || target_dims[2] != 1 || target_dims[3] != 1){
+        fprintf(stderr, "[!] Input e target devono essere matrici con lo stesso numero di righe\n");
+        return;
+    }
+
+    int eseguito = 0;
+    for(int epoch = 0; epoch < epochs; epoch++){
+        for(dim_t inizio = 0; inizio < input_dims[0];){
+            dim_t rimasti = input_dims[0] - inizio;
+            dim_t numero = rimasti < batch_size ? rimasti : batch_size;
+            af_seq indici[] = {af_make_seq((double)inizio, (double)(inizio + numero - 1), 1), af_span};
+            af_array input_batch = NULL, target_batch = NULL;
+
+            if(af_index(&input_batch, input, 2, indici) != AF_SUCCESS ||
+               af_index(&target_batch, target, 2, indici) != AF_SUCCESS){
+                if(input_batch != NULL) af_release_array(input_batch);
+                if(target_batch != NULL) af_release_array(target_batch);
+                fprintf(stderr, "[!] Impossibile creare il batch\n");
+                if(eseguito) _clear_mlp(graph);
+                return;
+            }
+
+            input_node->valore = input_batch;
+            train(loss, target_batch, graph, activation);
+            input_node->valore = input;
+            af_release_array(input_batch);
+            af_release_array(target_batch);
+            eseguito = 1;
+            inizio += numero;
+        }
+    }
+    if(eseguito) _clear_mlp(graph);
+}
+
 node* forward(vector* graph, activation_fun activation){
     _clear_mlp(graph);
     node* current = graph->nodes[graph->length - 1];
