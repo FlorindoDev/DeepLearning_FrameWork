@@ -6,8 +6,10 @@
 ################################################################
 */
 
-static node* _other_father(node* child, node* father);
-static void _accumulate_gradient(node* node, af_array gradiente);
+static void _accumulate_first_gradient(node* node, af_array gradiente);
+static void _accumulate_second_gradient(node* node, af_array gradiente);
+static void _weight_node_gradient(node* pre_node, node* cur_node);
+static void _input_node_gradient(node* pre_node, node* cur_node);
 static af_array _softmax_gradient_helper(af_array predizioni, af_array gradiente_loss);
 
 /*
@@ -16,10 +18,10 @@ static af_array _softmax_gradient_helper(af_array predizioni, af_array gradiente
 ################################################################
 */
 
-void backwards(array_node* leafs, af_array targets){
+void backwards(vector* leafs, af_array targets){
 
     for(int i=0;i<leafs->length;i++){
-        backwards_helper(leafs->node[i],NULL,targets);
+        backwards_helper(leafs->nodes[i],NULL,targets);
     }
 
 }
@@ -27,11 +29,11 @@ void backwards(array_node* leafs, af_array targets){
 void backwards_helper(node* cur_node, node* pre_node, af_array targets){
 
     if(cur_node->tipo == TYPE_WEIGHT){
-        weight_gradient(pre_node, cur_node);
+        _weight_node_gradient(pre_node, cur_node);
     }else if(cur_node->tipo == TYPE_BIAS){
         bias_gradient(pre_node, cur_node);
     }else if(cur_node->tipo == TYPE_INPUT){
-        input_gradient(pre_node, cur_node);
+        _input_node_gradient(pre_node, cur_node);
     }
 
     switch (cur_node->operazione){
@@ -59,16 +61,12 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
 
     }
 
-    if(cur_node->father_right == NULL && cur_node->father_left == NULL){
+    if(cur_node->fathers == NULL || isEmpty(cur_node->fathers)){
         return;
     }
 
-    if(cur_node->father_left != NULL){
-        backwards_helper(cur_node->father_left,cur_node, NULL);
-    }
-
-    if(cur_node->father_right != NULL){
-        backwards_helper(cur_node->father_right,cur_node, NULL);
+    for(int i=0; i < cur_node->fathers->length; i++){
+        backwards_helper(get_index(cur_node->fathers, i),cur_node, NULL);  
     }
 
     return;
@@ -82,49 +80,49 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
 */
 
 void matmul_gradient(node* pre_node, node* node){
-    af_array gradeinte_child = 0;
-    if(af_retain_array(&gradeinte_child, pre_node->gradiente) != AF_SUCCESS) return;
-    _accumulate_gradient(node, gradeinte_child);
+    struct node* weight = find_by_type(node->fathers, TYPE_WEIGHT);
+    struct node* input = first_different(node->fathers, weight);
+
+    if(input == NULL) input = first_different(node->fathers, weight);
+    if(input == NULL || weight == NULL) return;
+
+    af_array gradiente_input = input_gradient(pre_node->gradiente_input_1, weight);
+    af_array gradiente_weight = weight_gradient(pre_node->gradiente_input_1, input);
+
+    if(gradiente_input != NULL) _accumulate_first_gradient(node, gradiente_input);
+    if(gradiente_weight != NULL) _accumulate_second_gradient(node, gradiente_weight);
 }
 
 void sum_gradient(node* pre_node, node* node){
     // Handle distinto: l'accumulo puo' rilasciarlo senza invalidare il figlio.
     af_array gradeinte_child = 0;
-    if(af_retain_array(&gradeinte_child, pre_node->gradiente) != AF_SUCCESS) return;
-    _accumulate_gradient(node, gradeinte_child);
+    if(af_retain_array(&gradeinte_child, pre_node->gradiente_input_1) != AF_SUCCESS) return;
+    _accumulate_first_gradient(node, gradeinte_child);
 
 }
 
 void activation_fun_gradient(node* pre_node, node* node,af_array (*fun)(af_array)){
 
-    af_array gradiente_h = 0;
-    af_array gradiente_relu = 0;
+    af_array accumulate_grad = pre_node->gradiente_input_1;
+    af_array jacobiana_fun = fun(head_values(node->fathers));
+    af_array gradiente_fun = 0;
+    af_mul(&gradiente_fun, accumulate_grad, jacobiana_fun, false);
+    af_release_array(jacobiana_fun);
 
-    struct node* input = _other_father(pre_node, node);
-
-    af_array valore = node->father_left == NULL ? node->father_right->valore : node->father_left->valore;
-    af_array derivative_relu = fun(valore);
-
-    af_matmul(&gradiente_h,pre_node->gradiente, input->valore,AF_MAT_NONE, AF_MAT_TRANS);
-    af_mul(&gradiente_relu, derivative_relu, gradiente_h, false);
-    af_release_array(derivative_relu);
-
-    if(node->temp != NULL) af_release_array(node->temp);
-    node->temp = gradiente_h;
-    _accumulate_gradient(node, gradiente_relu);
+    _accumulate_first_gradient(node, gradiente_fun);
 
 }
 
 void softmax_gradient(node* pre_node, node* node){
-    af_array gradeinte_child = pre_node->gradiente;
+    af_array gradeinte_child = pre_node->gradiente_input_1;
     
     af_array gradiente = _softmax_gradient_helper(node->valore, gradeinte_child);
-    _accumulate_gradient(node, gradiente);
+    _accumulate_first_gradient(node, gradiente);
 }
 
 void cross_entropy_gradient(node* node, af_array targets){
-    af_array gradiente = cross_entropy_derivative(node->father_left->valore,targets);
-    _accumulate_gradient(node, gradiente);
+    af_array gradiente = cross_entropy_derivative(head_values(node->fathers),targets);
+    _accumulate_first_gradient(node, gradiente);
 }
 
 /*
@@ -133,42 +131,36 @@ void cross_entropy_gradient(node* node, af_array targets){
 ################################################################
 */
 
-void weight_gradient(node* pre_node, node* cur_node){
-    node* input = _other_father(pre_node, cur_node);
-    if(input == NULL) return;
-
-    af_array valore_input = 0, gradiente = 0;
+af_array weight_gradient(af_array gradiente, node* input){
+    af_array valore_input = 0, risultato = 0;
     af_dtype tipo;
-    af_get_type(&tipo, pre_node->gradiente);
+    af_get_type(&tipo, gradiente);
     af_cast(&valore_input, input->valore, tipo);
 
     // Y = X * W: grad(W) =  H^T * grad(Y) .
-    af_matmul(&gradiente, valore_input, pre_node->gradiente, AF_MAT_TRANS, AF_MAT_NONE);
+    af_matmul(&risultato, valore_input, gradiente, AF_MAT_TRANS, AF_MAT_NONE);
     
     af_release_array(valore_input);
-    _accumulate_gradient(cur_node, gradiente);
+    return risultato;
 }
 
-void input_gradient(node* pre_node, node* cur_node){
-    node* weight = _other_father(pre_node, cur_node);
-    if(weight == NULL) return;
-
-    af_array valore_weight = 0, gradiente = 0;
+af_array input_gradient(af_array gradiente, node* weight){
+    af_array valore_weight = 0, risultato = 0;
     af_dtype tipo;
-    af_get_type(&tipo, pre_node->gradiente);
+    af_get_type(&tipo, gradiente);
     af_cast(&valore_weight, weight->valore, tipo);
 
     // Y = X * W: grad(X) = grad(Y)*W^T.
-    af_matmul(&gradiente, pre_node->gradiente,valore_weight, AF_MAT_NONE,AF_MAT_TRANS);
+    af_matmul(&risultato, gradiente, valore_weight, AF_MAT_NONE, AF_MAT_TRANS);
     
     af_release_array(valore_weight);
-    _accumulate_gradient(cur_node, gradiente);
+    return risultato;
 }
 
 void bias_gradient(node* pre_node, node* node){
     af_array gradiente_bias = 0;
-    af_sum(&gradiente_bias, pre_node->gradiente, 0);
-    _accumulate_gradient(node, gradiente_bias);
+    af_sum(&gradiente_bias, pre_node->gradiente_input_1, 0);
+    _accumulate_first_gradient(node, gradiente_bias);
 }
 
 /*
@@ -177,29 +169,39 @@ void bias_gradient(node* pre_node, node* node){
 ################################################################
 */
 
-static node* _other_father(node* child, node* father){
-    
-    node* altro_padre = NULL;
-    if(child->father_left == father){
-        altro_padre = child->father_right;
-    }else if(child->father_right == father){
-        altro_padre = child->father_left;
-    }
 
-    return altro_padre;
+
+static void _weight_node_gradient(node* pre_node, node* cur_node){
+    af_array gradiente = 0;
+    if(af_retain_array(&gradiente, pre_node->gradiente_input_2) != AF_SUCCESS) return;
+    _accumulate_first_gradient(cur_node, gradiente);
 }
 
-static void _accumulate_gradient(node* node, af_array gradiente){
-    if(node->gradiente != NULL && have_tow_child(node)){
+static void _input_node_gradient(node* pre_node, node* cur_node){
+    af_array gradiente = 0;
+    if(af_retain_array(&gradiente, pre_node->gradiente_input_1) != AF_SUCCESS) return;
+    _accumulate_first_gradient(cur_node, gradiente);
+}
+
+static void _accumulate_gradient_slot(node* node, af_array* slot, af_array gradiente){
+    if(*slot != NULL && node->childs != NULL && node->childs->length > 1){
         af_array somma = 0;
-        af_add(&somma, node->gradiente, gradiente, false);
-        af_release_array(node->gradiente);
+        af_add(&somma, *slot, gradiente, false);
+        af_release_array(*slot);
         af_release_array(gradiente);
-        node->gradiente = somma;
+        *slot = somma;
     }else{
-        if(node->gradiente != NULL) af_release_array(node->gradiente);
-        node->gradiente = gradiente;
+        if(*slot != NULL) af_release_array(*slot);
+        *slot = gradiente;
     }
+}
+
+static void _accumulate_first_gradient(node* node, af_array gradiente){
+    _accumulate_gradient_slot(node, &node->gradiente_input_1, gradiente);
+}
+
+static void _accumulate_second_gradient(node* node, af_array gradiente){
+    _accumulate_gradient_slot(node, &node->gradiente_input_2, gradiente);
 }
 
 static af_array _softmax_gradient_helper(af_array predizioni, af_array gradiente_loss){

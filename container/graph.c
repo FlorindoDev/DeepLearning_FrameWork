@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "vector.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -43,47 +44,47 @@ node* alloc_node(node_type type)
 }
 
 void init_node(node* nodo, af_array valore,
-               af_array gradiente, af_array temp, op operazione,
-               node_type tipo, node* left, node* right,node* father_left, node* father_right){
+               af_array gradiente_input_1, af_array gradiente_input_2, op operazione,
+               node_type tipo, vector* childs,vector* fathers){
     
     nodo->valore = valore;
-    nodo->gradiente = gradiente;
-    nodo->temp = temp;
+    nodo->gradiente_input_1 = gradiente_input_1;
+    nodo->gradiente_input_2 = gradiente_input_2;
     nodo->operazione = operazione;
     nodo->tipo = tipo;
-    nodo->left = left;
-    nodo->right = right;
-    nodo->father_left = father_left;
-    nodo->father_right = father_right;
+    nodo->childs = childs;
+    nodo->fathers = fathers;
 }
+
 
 node* create_val(af_array val,node_type type){
     if(type > 0 && type <= 4){
         node* node = alloc_node(type);
-        init_node(node,val,NULL,NULL,OP_NULL,type,NULL,NULL,NULL,NULL);
+        init_node(node,val,NULL,NULL,OP_NULL,type,NULL,NULL);
         return node;
     }else{
         node* node = alloc_node(type);
-        init_node(node,val,NULL,NULL,OP_NULL,TYPE_VAL,NULL,NULL,NULL,NULL);
+        init_node(node,val,NULL,NULL,OP_NULL,TYPE_VAL,NULL,NULL);
         return node;
     }
 }
 
 void add_child(node* father,node* child){
-    if(father->left == NULL){
-        father->left = child;
-    }else if(father->right == NULL){
-        father->right = child;
-    }else{
-        printf("[!] il padre non ha spazio per il figlio");
-        return;
+    if(father->childs == NULL){
+        father->childs = create_vector(1);
+
+    }else if(father->childs->length >= father->childs->size){
+        father->childs = resize_vector(father->childs);
     }
 
-    if(child->father_left == NULL){
-        child->father_left = father;
-    }else{
-        child->father_right = father;
+    if(child->fathers == NULL){
+        child->fathers = create_vector(1);
+    }else if(child->fathers->length >= child->fathers->size){
+        child->fathers = resize_vector(child->fathers);
     }
+
+    add_node(father->childs, child);
+    add_node(child->fathers, father);
 }
 
 /*
@@ -126,7 +127,7 @@ node* add_matmul(node* left_node,node* right_node,op op){
     af_matmul(&A,left_node->valore,right_node->valore,AF_MAT_NONE,AF_MAT_NONE);
 
     node* node = alloc_node(TYPE_OP);
-    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL,NULL,NULL);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(left_node,node);
     add_child(right_node,node);
     return node;
@@ -139,7 +140,7 @@ node* add_sum(node* left_node,node* right_node,op op){
     af_add(&A, left_node->valore,right_node->valore, true);
 
     node* node = alloc_node(TYPE_OP);
-    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL,NULL,NULL);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(left_node,node);
     add_child(right_node,node);
     return node;
@@ -150,7 +151,7 @@ node* add_activation(node* input_node, af_array (*fun)(af_array),op op){
     af_array A = fun(input_node->valore);
 
     node* node = alloc_node(TYPE_OP);
-    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL,NULL,NULL);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(input_node,node);
     return node;
 }
@@ -163,7 +164,7 @@ node* add_softmax(node* input_node,op op){
     A = softmax(A,1);
 
     node* node = alloc_node(TYPE_OP);
-    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL,NULL,NULL);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(input_node,node);
     return node;
 }
@@ -173,7 +174,7 @@ node* add_loss(node* input_node,af_array target,af_array (*fun)(af_array,af_arra
     af_array A = fun(input_node->valore,target);
 
     node* node = alloc_node(TYPE_OP);
-    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL,NULL,NULL);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(input_node,node);
     return node;
 }
@@ -184,35 +185,6 @@ node* add_loss(node* input_node,af_array target,af_array (*fun)(af_array,af_arra
 ################################################################
 */
 
-void find_leaf(array_node* nodes, array_node* leaf){
-
-    for(int i = 0 ;i<nodes->length;i++){
-        find_leaf_helper(nodes->node[i],leaf);
-    }
-
-}
-
-void find_leaf_helper(node* node, array_node* leaf){
-
-    if(node->left == NULL && node->right == NULL){
-        if(!is_node_in_array(leaf, node)){
-            leaf->node[leaf->length] = node;
-            leaf->length++;
-        }
-        return;
-    }
-    
-    if(node->left != NULL){
-        find_leaf_helper(node->left,leaf);
-    }
-
-    if(node->right != NULL){
-        find_leaf_helper(node->right,leaf);
-    }
-
-    return;
-
-}
 
 /*
 ################################################################
@@ -220,59 +192,3 @@ void find_leaf_helper(node* node, array_node* leaf){
 ################################################################
 */
 
-int is_node_in_array(array_node* array, node* node){
-    int flag=0;
-    for(int i=0; i<array->length;i++){
-        if(array->node[i] == node) flag = 1;
-
-    }
-    return flag;
-}
-
-int is_val(node* node){
-    return (node->tipo >= 1 && node->tipo <= 4);
-
-}
-
-int have_tow_child(node* father){
-    return (father->left != NULL && father->right != NULL);
-}
-
-af_array matrix_map(af_array matrix,double (*fun)(double)){
-
-    dim_t dims[4];
-    af_get_dims(&dims[0], &dims[1],&dims[2], &dims[3],matrix);
-    af_array aggiornata = 0;
-    
-    
-    for(dim_t i = 0; i<dims[0];i++){
-        for (dim_t j = 0; j < dims[1]; j++){
-            af_seq posizione[] = {
-                {i, i, 1},
-                {j, j, 1}
-            };
-
-            af_array elemento = 0;
-            af_index(&elemento, matrix, 2, posizione);
-
-            double x;
-            af_get_scalar(&x, elemento);
-            x = fun(x);
-
-            af_array nuovo_valore = 0;
-            dim_t dims[] = {1, 1};
-            af_create_array(&nuovo_valore, &x, 2, dims, f64);
-
-            aggiornata = 0;
-            af_assign_seq(&aggiornata, matrix, 2, posizione, nuovo_valore);
-
-            af_release_array(matrix);
-            matrix = aggiornata;
-
-            af_release_array(elemento);
-            af_release_array(nuovo_valore);
-        }
-    }
-    return aggiornata == 0 ? matrix : aggiornata;
-    
-}

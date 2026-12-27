@@ -2,3 +2,5 @@
 *.exe
 .vscode
 /deps/
+/frame_work
+/framework_tests

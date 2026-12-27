@@ -1,75 +1,79 @@
 #include "MLP.h"
 #include "../../optimizers/optimizer.h"
 
-
 /*
 ################################################################
-# RILASCIO DELLA MEMORIA DELLA MLP                              #
+# RILASCIO DELLA MEMORIA DELLA MLP                             #
 ################################################################
 */
 
 static void _clear_gradients(node* nodo){
-    if(nodo->gradiente != NULL) af_release_array(nodo->gradiente);
-    if(nodo->temp != NULL) af_release_array(nodo->temp);
-    nodo->gradiente = NULL;
-    nodo->temp = NULL;
+    if(nodo->gradiente_input_1 != NULL) af_release_array(nodo->gradiente_input_1);
+    if(nodo->gradiente_input_2 != NULL) af_release_array(nodo->gradiente_input_2);
+    nodo->gradiente_input_1 = NULL;
+    nodo->gradiente_input_2 = NULL;
 }
 
-void _clear_mlp(array_node* graph){
-    array_node nodi = {.length = graph->length, .size = graph->length};
-    nodi.node = malloc((size_t)nodi.size * sizeof *nodi.node);
-    for(int i = 0; i < graph->length; i++) nodi.node[i] = graph->node[i];
+static void _free_vector(vector* vec){
+    if(vec != NULL){
+        free(vec->nodes);
+        free(vec);
+    }
+}
 
-    // Raccogli prima tutti i nodi: un nodo condiviso va liberato una sola volta.
-    for(int i = 0; i < nodi.length; i++){
-        node* figli[] = {nodi.node[i]->left, nodi.node[i]->right};
-        for(int j = 0; j < 2; j++){
-            if(figli[j] != NULL && !is_node_in_array(&nodi, figli[j])){
-                nodi.size++;
-                nodi.node = realloc(nodi.node, (size_t)nodi.size * sizeof *nodi.node);
-                nodi.node[nodi.length++] = figli[j];
+void _clear_mlp(vector* graph){
+    vector* nodi = create_vector(graph->length > 0 ? graph->length : 1);
+    for(int i = 0; i < graph->length; i++) add_node(nodi, graph->nodes[i]);
+
+    // Raccogli i nodi prima di liberarli, evitando di visitare due volte quelli condivisi.
+    for(int i = 0; i < nodi->length; i++){
+        vector* figli = nodi->nodes[i]->childs;
+        if(figli == NULL) continue;
+        for(int j = 0; j < figli->length; j++){
+            node* figlio = figli->nodes[j];
+            int presente = 0;
+            for(int k = 0; k < nodi->length; k++){
+                if(nodi->nodes[k] == figlio) presente = 1;
+            }
+            if(!presente){
+                if(nodi->length == nodi->size) nodi = resize_vector(nodi);
+                add_node(nodi, figlio);
             }
         }
     }
 
-    for(int i = graph->length; i < nodi.length; i++){
-        _clear_gradients(nodi.node[i]);
-        if(nodi.node[i]->valore != NULL) af_release_array(nodi.node[i]->valore);
-        free(nodi.node[i]);
+    for(int i = 0; i < nodi->length; i++){
+        node* corrente = nodi->nodes[i];
+        _clear_gradients(corrente);
+        _free_vector(corrente->childs);
+        _free_vector(corrente->fathers);
+        corrente->childs = NULL;
+        corrente->fathers = NULL;
+        if(i >= graph->length){
+            if(corrente->valore != NULL) af_release_array(corrente->valore);
+            free(corrente);
+        }
     }
-    free(nodi.node);
-
-    for(int i = 0; i < graph->length; i++){
-        _clear_gradients(graph->node[i]);
-        graph->node[i]->left = NULL;
-        graph->node[i]->right = NULL;
-    }
+    _free_vector(nodi);
 }
 
-void _free_mlp(array_node* graph){
+void _free_mlp(vector* graph){
     _clear_mlp(graph);
     for(int i = 0; i < graph->length; i++){
-        if(graph->node[i]->valore != NULL) af_release_array(graph->node[i]->valore);
-        free(graph->node[i]);
+        if(graph->nodes[i]->valore != NULL) af_release_array(graph->nodes[i]->valore);
+        free(graph->nodes[i]);
     }
-    free(graph->node);
-    free(graph);
+    _free_vector(graph);
 }
-
 
 /*
 ################################################################
-#                   MLP                                        #
+# MLP                                                          #
 ################################################################
 */
 
-
-array_node* init_graph(int layers[], int nlayers, af_array input){
-    
-    array_node* graph = calloc(1, sizeof *graph);
-
-    graph->size = 2 * nlayers + 1;
-    graph->node = calloc((size_t)graph->size, sizeof *graph->node);
+vector* init_graph(int layers[], int nlayers, af_array input){
+    vector* graph = create_vector(2 * nlayers + 1);
 
     for(int i = 0; i < graph->size; i++){
         af_array valore = 0;
@@ -80,69 +84,105 @@ array_node* init_graph(int layers[], int nlayers, af_array input){
             if(input != NULL) af_retain_array(&valore, input);
         }else if(i % 2 == 0){
             tipo = TYPE_WEIGHT;
-            valore = init_weights(layers[(i/2)-1],layers[i/2]);
+            valore = init_weights(layers[(i / 2) - 1], layers[i / 2]);
         }else{
             tipo = TYPE_BIAS;
-            dim_t dims[] = {1, layers[i/2]};
+            dim_t dims[] = {1, layers[i / 2]};
             af_constant(&valore, 0.0, 2, dims, f64);
         }
 
-        graph->node[i] = alloc_node(tipo);
-        
-        init_node(graph->node[i], valore, NULL, NULL, OP_NULL, tipo, NULL, NULL, NULL, NULL);
-        graph->length++;
+        node* nodo = alloc_node(tipo);
+        init_node(nodo, valore, NULL, NULL, OP_NULL, tipo, NULL, NULL);
+        add_node(graph, nodo);
     }
-
     return graph;
 }
 
-void _update_weights(array_node* graph){
+void _update_weights(vector* graph){
     for(int i = 0; i < graph->length; i++){
-        node* current = graph->node[i];
+        node* current = graph->nodes[i];
         if(current->tipo == TYPE_WEIGHT || current->tipo == TYPE_BIAS){
-            sgd(&current->valore, current->gradiente, 0.01);
+            sgd(&current->valore, current->gradiente_input_1, 0.01);
         }
     }
 }
 
-
-void train(loss_fun loss,af_array target, array_node* graph, activation_fun activation){
+void train(loss_fun loss, af_array target, vector* graph, activation_fun activation){
+    node* output = forward(graph, activation);
     node* node_loss = NULL;
-    node* output = forward(graph,activation);
 
     if(loss == CROSS_ENTROPY)
-        node_loss =  add_op(output,NULL,target,OP_CROSS_ENTROPY);
+        node_loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);
 
-    array_node leafs = {.node = &node_loss, .size = 1, .length = 1};
-    backwards(&leafs,target);
+    node* nodi[] = {node_loss};
+    vector leafs = {.nodes = nodi, .size = 1, .length = 1};
+    backwards(&leafs, target);
     _update_weights(graph);
 }
 
-
-
-node* forward(array_node* graph, activation_fun activation){
-
-    _clear_mlp(graph);
-    node* node = 0;
-    for(int i=0; i<graph->length-1;i++){
-        if(i==0){
-            node = add_op(graph->node[graph->length-1],graph->node[i],NULL,OP_MATMUL);
-        }else if(i%2 == 0){
-            node = add_op(node,graph->node[i],NULL,OP_MATMUL);
-        }else{
-            node = add_op(node,graph->node[i],NULL,OP_SUM);
-            if(graph->length-2 != i){
-                if(activation == RELU)
-                    node = add_op(node,NULL,NULL,OP_RELU);
-            }
+void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun activation, int epochs, int batch_size){
     
-        }
-
+    if(epochs <= 0) return;
+    if(graph == NULL || graph->length == 0 || target == NULL || batch_size <= 0){
+        fprintf(stderr, "[!] Input, target o dimensione del batch non validi\n");
+        return;
     }
 
-    node =  add_op(node,NULL,NULL,OP_SOFTMAX);
-    return node;
+    node* input_node = graph->nodes[graph->length - 1];
+    af_array input = input_node->valore;
+    dim_t input_dims[4], target_dims[4];
 
+    if(input == NULL ||
+       af_get_dims(&input_dims[0], &input_dims[1], &input_dims[2], &input_dims[3], input) != AF_SUCCESS ||
+       af_get_dims(&target_dims[0], &target_dims[1], &target_dims[2], &target_dims[3], target) != AF_SUCCESS ||
+       input_dims[0] != target_dims[0] || input_dims[0] == 0 ||
+       input_dims[2] != 1 || input_dims[3] != 1 || target_dims[2] != 1 || target_dims[3] != 1){
+        fprintf(stderr, "[!] Input e target devono essere matrici con lo stesso numero di righe\n");
+        return;
+    }
+
+    int eseguito = 0;
+    for(int epoch = 0; epoch < epochs; epoch++){
+        for(dim_t inizio = 0; inizio < input_dims[0];){
+            dim_t rimasti = input_dims[0] - inizio;
+            dim_t numero = rimasti < batch_size ? rimasti : batch_size;
+            af_seq indici[] = {af_make_seq((double)inizio, (double)(inizio + numero - 1), 1), af_span};
+            af_array input_batch = NULL, target_batch = NULL;
+
+            if(af_index(&input_batch, input, 2, indici) != AF_SUCCESS ||
+               af_index(&target_batch, target, 2, indici) != AF_SUCCESS){
+                if(input_batch != NULL) af_release_array(input_batch);
+                if(target_batch != NULL) af_release_array(target_batch);
+                fprintf(stderr, "[!] Impossibile creare il batch\n");
+                if(eseguito) _clear_mlp(graph);
+                return;
+            }
+
+            input_node->valore = input_batch;
+            train(loss, target_batch, graph, activation);
+            input_node->valore = input;
+            af_release_array(input_batch);
+            af_release_array(target_batch);
+            eseguito = 1;
+            inizio += numero;
+        }
+    }
+    if(eseguito) _clear_mlp(graph);
 }
 
-//TODO: Trining loop
+node* forward(vector* graph, activation_fun activation){
+    _clear_mlp(graph);
+    node* current = graph->nodes[graph->length - 1];
+
+    for(int i = 0; i < graph->length - 1; i += 2){
+        // Il primo padre e l'ingresso, il secondo e il peso o il bias.
+        current = add_op(current, graph->nodes[i], NULL, OP_MATMUL);
+        current = add_op(current, graph->nodes[i + 1], NULL, OP_SUM);
+        if(i + 2 < graph->length - 1 && activation == RELU){
+            current = add_op(current, NULL, NULL, OP_RELU);
+        }
+    }
+    return add_op(current, NULL, NULL, OP_SOFTMAX);
+}
+
+
