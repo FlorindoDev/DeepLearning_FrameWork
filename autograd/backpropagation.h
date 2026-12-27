@@ -3,7 +3,8 @@
     #include "../general.h"
     #include "../activation_functions/activation_function.h"
     #include "../loss/loss.h"
-    #include "../Container/graph.h"
+    #include "../container/graph.h"
+    #include "../container/vector.h"
 
     void backwards(vector* leafs, af_array targets);
     void backwards_helper(node* cur_node, node* pre_node, af_array targets);

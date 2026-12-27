@@ -1,6 +1,8 @@
 #ifndef VECTOR_HEADER
     #define VECTOR_HEADER 0
     #include "../general.h"
+    #include "graph.h"
+    
     typedef struct node node;
     
     typedef struct vector{
@@ -35,7 +37,7 @@
     node* get_index(vector* vec, int index);
     node* first_different(vector* vec, node* excluded);
     node* find_by_type(vector* vec, int type);
-    node* find_by_operation(vector* vec, int operation);
+    node* find_by_operation(vector* vec, op operation);
     af_array head_values(vector* vec);
 
     /*

@@ -1,4 +1,4 @@
-# Container: vettori e grafo
+# container: vettori e grafo
 
 Questa cartella contiene `vector`, un contenitore di puntatori a nodi, e il grafo usato dal framework. Per il significato dei gradienti e la visita all'indietro, vedi il [README di AutoGrad](../autograd/README.md).
 

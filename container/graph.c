@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "vector.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>

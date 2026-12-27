@@ -97,9 +97,9 @@ node* find_by_type(vector* vec, int type){
     return NULL;
 }
 
-node* find_by_operation(vector* vec, int operation){
+node* find_by_operation(vector* vec, op op){
     for(int i = 0; i < vec->length; i++){
-        if(vec->nodes[i] != NULL && (int)vec->nodes[i]->operazione == operation){
+        if(vec->nodes[i] != NULL && vec->nodes[i]->operazione == op){
             return vec->nodes[i];
         }
     }

@@ -3,7 +3,8 @@
     #include "../general.h"
     #include "../activation_functions/activation_function.h"
     #include "../loss/loss.h"
-    #include "vector.h"
+    
+    typedef struct vector vector;
 
     typedef enum op{
         OP_SUM,
