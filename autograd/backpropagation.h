@@ -3,9 +3,9 @@
     #include "../general.h"
     #include "../activation_functions/activation_function.h"
     #include "../loss/loss.h"
-    #include "graph.h"
+    #include "../Container/graph.h"
 
-    void backwards(array_node* leafs, af_array targets);
+    void backwards(vector* leafs, af_array targets);
     void backwards_helper(node* cur_node, node* pre_node, af_array targets);
 
     void matmul_gradient(node* pre_node, node* node);
@@ -14,8 +14,8 @@
     void softmax_gradient(node* pre_node, node* node);
     void cross_entropy_gradient(node* node, af_array targets);
 
-    void weight_gradient(node* pre_node, node* cur_node);
-    void input_gradient(node* pre_node, node* cur_node);
+    af_array weight_gradient(af_array gradiente, node* input);
+    af_array input_gradient(af_array gradiente, node* weight);
     void bias_gradient(node* pre_node, node* node);
 
 #endif
