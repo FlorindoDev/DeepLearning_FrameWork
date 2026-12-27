@@ -142,7 +142,7 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` parte invece il training MNIST, seguito da una valutazione sul test set dopo ogni epoca.
+`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` parte invece il training MNIST, seguito da una valutazione sui set di training e test dopo ogni epoca.
 
 Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
@@ -372,7 +372,9 @@ void esempio_mlp(void){
 
 ## Modulo main: test e MNIST
 
-[main.c](main.c) carica MNIST, crea una rete `784 → 64 → 10` e la allena con ReLU, softmax e cross entropy. Per default usa 3 epoche, batch da 64, fino a 60.000 esempi di training e 10.000 di test. Dopo ogni epoca stampa loss e accuratezza sul test set.
+[main.c](main.c) carica MNIST, crea una rete `784 → 64 → 10` e la allena con ReLU, softmax e cross entropy. Per default usa 5 epoche, batch da 1, fino a 60.000 esempi di training e 10.000 di test.
+
+Dopo ogni epoca valuta separatamente entrambi i set e stampa la **loss media** e l'**accuratezza**, con il numero di esempi classificati correttamente. Le metriche di training sono calcolate con i pesi aggiornati alla fine dell'epoca; la valutazione aggiuntiva non modifica i pesi e richiede un passaggio sull'intero training set.
 
 Puoi indicare valori diversi nell'ordine `epoche`, `batch_size`, `esempi_train`, `esempi_test`. Per esempio, per una prova veloce:
 

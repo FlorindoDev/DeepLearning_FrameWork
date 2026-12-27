@@ -7,8 +7,8 @@
 #define MNIST_FEATURES 784
 #define MNIST_CLASSES 10
 #define HIDDEN_NEURONS 64
-#define DEFAULT_EPOCHS 3
-#define DEFAULT_BATCH_SIZE 64
+#define DEFAULT_EPOCHS 5
+#define DEFAULT_BATCH_SIZE 1
 #define DEFAULT_TRAIN_EXAMPLES 60000
 #define DEFAULT_TEST_EXAMPLES 10000
 
@@ -20,14 +20,14 @@ static int positive_number(const char* text, int* value){
     return 1;
 }
 
-static int evaluate(vector* model, const mnist_data* test){
+static int evaluate(vector* model, const mnist_data* data, const char* name){
     node* input_node = model->nodes[model->length - 1];
     af_array training_input = input_node->valore;
-    input_node->valore = test->input;
+    input_node->valore = data->input;
 
     node* output = forward(model, RELU);
-    af_array loss = cross_entropy(output->valore, test->target);
-    double* predictions = malloc((size_t)test->count * MNIST_CLASSES * sizeof *predictions);
+    af_array loss = cross_entropy(output->valore, data->target);
+    double* predictions = malloc((size_t)data->count * MNIST_CLASSES * sizeof *predictions);
     double loss_value = 0;
     int ok = predictions != NULL && loss != NULL &&
              af_get_scalar(&loss_value, loss) == AF_SUCCESS &&
@@ -35,16 +35,16 @@ static int evaluate(vector* model, const mnist_data* test){
 
     if(ok){
         int correct = 0;
-        for(int row = 0; row < test->count; row++){
+        for(int row = 0; row < data->count; row++){
             int best = 0;
             for(int c = 1; c < MNIST_CLASSES; c++){
-                if(predictions[row + (size_t)c * test->count] >
-                   predictions[row + (size_t)best * test->count]) best = c;
+                if(predictions[row + (size_t)c * data->count] >
+                   predictions[row + (size_t)best * data->count]) best = c;
             }
-            if(best == test->labels[row]) correct++;
+            if(best == data->labels[row]) correct++;
         }
-        printf("Loss test: %.4f  |  Accuratezza: %.2f%% (%d/%d)\n",
-               loss_value, 100.0 * correct / test->count, correct, test->count);
+        printf("  %s - Loss: %.4f  |  Accuratezza: %.2f%% (%d/%d esempi corretti)\n",
+               name, loss_value, 100.0 * correct / data->count, correct, data->count);
     }else{
         fprintf(stderr, "[!] Impossibile valutare il modello\n");
     }
@@ -84,8 +84,8 @@ int main(int argc, char** argv){
     int ok = 1;
     for(int epoch = 0; epoch < epochs; epoch++){
         train_loop(CROSS_ENTROPY, training.target, model, RELU, 1, batch_size);
-        printf("Epoca %d/%d - ", epoch + 1, epochs);
-        if(!evaluate(model, &test)){
+        printf("Epoca %d/%d\n", epoch + 1, epochs);
+        if(!evaluate(model, &training, "Training") || !evaluate(model, &test, "Test")){
             ok = 0;
             break;
         }
