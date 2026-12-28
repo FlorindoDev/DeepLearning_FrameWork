@@ -114,7 +114,7 @@ flowchart LR
 
 ## Grafo 6: Transformer
 
-Il grafo usa due token, due feature e pesi fissati. La MLP illustrata non ha layer nascosti; durante il training si aggiungono softmax e cross entropy dopo il suo output. Le frecce indicano i nodi collegati nel grafo:
+Il grafo usa due token, due feature e pesi fissati. La MLP illustrata non ha layer nascosti e termina con softmax; durante il training si aggiunge la cross entropy. Le frecce indicano i nodi collegati nel grafo:
 
 ```mermaid
 flowchart LR
@@ -137,8 +137,7 @@ flowchart LR
     WM["peso MLP"] --> M
     M --> B["+ bias"]
     BM["bias MLP"] --> B
-    B --> R["ReLU: output"]
-    R --> PS["softmax"]
+    B --> PS["softmax: output"]
     PS --> L["cross entropy"]
     T["target"] -. "argomento della loss" .-> L
 ```
@@ -154,7 +153,7 @@ Il test confronta struttura e valori intermedi con calcoli indipendenti in C. Un
 | Gradienti dei grafi | Ogni elemento dei gradienti di input, pesi e bias confrontato con una differenza finita centrata |
 | Divisione e trasposta | Forward, gradienti locali e gradienti degli ingressi confrontati con differenze finite, per entrambi gli ordini dei padri |
 | Operazioni annidate | Divisione per un prodotto e gradienti di tutti e tre gli ingressi confrontati con differenze finite |
-| Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD e due passi consecutivi |
+| Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD, ciclo sulle sequenze A/B e maggioranza su train/test separati |
 | Funzioni singole | ReLU e derivata, softmax e Jacobiana, cross entropy e derivata, aggiornamento SGD |
 | Mini-batch | Confronto con chiamate manuali a `train_mlp`, batch finale parziale, batch più grande del dataset e zero epoche |
 
@@ -163,6 +162,13 @@ Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza a
 I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili o la gestione di ogni errore di ArrayFire.
 
 Il test del Transformer usa due token e due feature con valori fissati. Nel caso senza layer nascosti confronta i gradienti di input, `W_q`, `W_k`, `W_v`, peso e bias della MLP con differenze finite, verifica gli aggiornamenti SGD e che due passi riducano la loss. Un secondo caso verifica gradienti e aggiornamenti della MLP con un layer nascosto.
+
+Il test del ciclo confronta due epoche con chiamate manuali a `train_transformer`, verifica il ripristino dell'input e controlla che l'esempio con seed fissato classifichi le quattro sequenze A/B dopo 1000 epoche.
+
+Un ulteriore test controlla le 32 sequenze di cinque token, la separazione tra le 24 di training e le 8 di test e il bilanciamento delle classi. Con seed fissato allena il modello e verifica le predizioni sulle sequenze di test, confrontandole con la baseline che guarda soltanto il token corrente. Le sequenze di test sono permutazioni di configurazioni già presenti nel training.
+
+> [!NOTE]
+> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
 
 ## File dei test
 

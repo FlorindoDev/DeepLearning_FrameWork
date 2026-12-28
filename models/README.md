@@ -14,6 +14,9 @@ Questa cartella contiene una MLP per classificazione e un'implementazione inizia
   - [Training](#training)
   - [Esempio di Transformer](#esempio-di-transformer)
   - [Limiti del Transformer](#limiti-del-transformer)
+- [Come leggere l'output del programma](#come-leggere-loutput-del-programma)
+  - [Output della MLP su MNIST](#output-della-mlp-su-mnist)
+  - [Output del Transformer su A e B](#output-del-transformer-su-a-e-b)
 - [Memoria e durata dei risultati](#memoria-e-durata-dei-risultati)
 - [Test e moduli collegati](#test-e-moduli-collegati)
 
@@ -33,6 +36,8 @@ vector* modello = init_graph(&dimensioni[1], 2, input);
 Qui vengono creati i pesi `2 × 3` e `3 × 2`, con bias `1 × 3` e `1 × 2`. Passare `dimensioni` anziché `&dimensioni[1]` renderebbe `layers[-1]` un accesso fuori dall'array. `input` può essere `NULL` durante l'inizializzazione, ma deve contenere una matrice valida prima del forward.
 
 Il vettore restituito contiene `[peso, bias, ..., input]`. Le operazioni del forward sono nodi collegati a questi nodi iniziali; non vengono inserite nel vettore del modello.
+
+Nel programma principale, i layer nascosti della MLP su MNIST si scelgono in `MLP_HIDDEN_LAYERS` all'inizio di `main.c` oppure con gli argomenti della riga di comando, come descritto nel [README principale](../README.md#mlp-mnist). L'impostazione iniziale `{64}` produce `784 → 64 → 10`.
 
 ### Funzioni della MLP
 
@@ -106,18 +111,23 @@ La funzione pulisce le precedenti operazioni dell'attenzione e costruisce:
 ```text
 Q = input × W_q       K = input × W_k       V = input × W_v
 attenzione = softmax((Q × Kᵀ) / sqrt(d_model)) × V
-output = forward della MLP(attenzione, RELU)
+output = forward della MLP(attenzione, RELU, SOFTMAX)
 ```
 
-La softmax dell'attenzione opera lungo le colonne di ogni riga. L'output dell'attenzione ha forma `[token, d_model]` ed è collegato al nodo input della MLP, così il backward può attraversare entrambi i grafi. `forward_transformer` chiama `forward_mlp` con ReLU sia nei layer nascosti sia all'uscita. Il nodo restituito appartiene al grafo della MLP e viene invalidato dal successivo forward, training o dalla liberazione del modello.
+La softmax dell'attenzione opera lungo le colonne di ogni riga. L'output dell'attenzione ha forma `[token, d_model]` ed è collegato al nodo input della MLP, così il backward può attraversare entrambi i grafi. `forward_transformer` chiama `forward_mlp` con ReLU nei layer nascosti e softmax all'uscita. Il nodo restituito appartiene al grafo della MLP e viene invalidato dal successivo forward, training o dalla liberazione del modello.
 
 ### Training
 
 ```c
 void train_transformer(loss_fun loss, af_array target, transformer* model);
+void train_loop_transformer(loss_fun loss, const af_array inputs[],
+                            const af_array targets[], int n_sequences,
+                            transformer* model, int epochs);
 ```
 
-Ogni chiamata esegue un forward sull'intero input del modello. Applica poi una softmax all'uscita ReLU, calcola la `CROSS_ENTROPY`, esegue il backward e aggiorna i pesi dell'attenzione e della MLP con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, d_model]`. Per più passi si può chiamare ripetutamente la funzione; non è previsto un ciclo di mini-batch per il Transformer.
+`train_transformer` esegue un forward sull'intero input del modello, calcola la `CROSS_ENTROPY` sull'output softmax, esegue il backward e aggiorna i pesi dell'attenzione e della MLP con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, d_model]`.
+
+`train_loop_transformer` ripete questo passo per ogni coppia `inputs[i]` e `targets[i]` e per il numero di epoche indicato. Le sequenze sono percorse sempre nello stesso ordine; ogni sequenza è un passo di aggiornamento. Al termine ripristina l'input iniziale e libera il grafo temporaneo. Con zero epoche o nessuna sequenza non aggiorna i pesi, ma esegue comunque la pulizia del grafo. Il chiamante resta proprietario degli array passati. L'esempio eseguibile sulla maggioranza nelle sequenze A/B è descritto nel [README principale](../README.md#transformer-maggioranza-ab).
 
 ### Esempio di Transformer
 
@@ -143,6 +153,67 @@ void esempio_transformer(void){
 ### Limiti del Transformer
 
 L'implementazione attuale non aggiunge multi-head attention, maschere, connessioni residue o normalizzazione dei layer. Le verifiche numeriche del training coprono il caso descritto nel [README dei test](../tests/README.md), non tutti i possibili grafi e dati.
+
+## Come leggere l'output del programma
+
+Il programma in [main.c](../main.c) stampa risultati diversi a seconda del modello scelto all'inizio del file. La scelta e i comandi sono descritti nel [README principale](../README.md#modulo-main-mlp-e-transformer).
+
+### Output della MLP su MNIST
+
+Un'esecuzione con 4 esempi di training, 4 di test, un'epoca e batch da 2 può mostrare:
+
+```text
+MNIST: 4 esempi di training, 4 di test
+MLP: 784 -> 64 -> 10 | epoche: 1 | batch: 2
+Epoca 1/1
+  Training - Loss: 1.8318  |  Accuratezza: 50.00% (2/4 esempi corretti)
+  Test - Loss: 2.3074  |  Accuratezza: 25.00% (1/4 esempi corretti)
+```
+
+- `784 -> 64 -> 10` indica le feature di ingresso, i neuroni nascosti e le dieci classi di cifre in uscita. `batch: 2` indica che ogni aggiornamento usa al massimo due esempi.
+- `Epoca 1/1` indica che è terminato un passaggio sul training. Subito dopo, il programma valuta i pesi aggiornati sia sul training sia sul test, senza eseguire ulteriori aggiornamenti.
+- `Loss` è la cross entropy media sugli esempi del relativo insieme: valori più bassi indicano predizioni più vicine ai target secondo questa misura.
+- `Accuratezza` è la percentuale di cifre per cui la classe con probabilità più alta coincide con l'etichetta. `2/4`, per esempio, significa due predizioni corrette su quattro immagini.
+
+Le righe `Training` e `Test` si riferiscono a insiemi diversi. I valori mostrati sono un esempio: dipendono dagli esempi, dalle epoche e dalla configurazione usata.
+
+### Output del Transformer su A e B
+
+Con la configurazione iniziale, il programma allena il Transformer sul compito di maggioranza e stampa un riepilogo prima e dopo il training. Per esempio, dopo 1000 epoche può mostrare:
+
+```text
+Transformer: maggioranza A/B su 5 token | epoche: 1000
+MLP: 2 -> 4 -> 2
+Dopo il training:
+  Training: loss media 0.0005 | Transformer 120/120 token | solo token 86/120
+  B B A A A | maggioranza: A | predizioni: A A A A A
+  ...
+  Test: loss media 0.0010 | Transformer 40/40 token | solo token 24/40
+```
+
+- `MLP: 2 -> 4 -> 2` indica due feature per token, quattro neuroni nascosti e due valori d'uscita per token: uno per la classe A e uno per la classe B.
+- `Training` e `Test` riportano rispettivamente i risultati sulle 24 sequenze usate per aggiornare i pesi e sulle 8 sequenze tenute fuori dal training. Ogni sequenza contiene 5 token: per questo i totali sono 120 e 40.
+- `Transformer 40/40 token` conta quante predizioni individuali coincidono con la maggioranza attesa. Il modello riceve tutta la sequenza e produce una matrice `5 × 2`: per ogni token ci sono le probabilità softmax di A e B. Il programma sceglie la classe più alta per ogni riga. Nella sequenza `B B A A A`, per esempio, prevale A e tutte e cinque le risposte corrette sono A.
+- `solo token 24/40` è il risultato di una regola di confronto: a ogni posizione prende il token che si trova **in quella posizione** e risponde con la stessa lettera. Non usa sempre il primo token, non guarda gli altri e non è un secondo modello addestrato. Non fornisce un input diverso al Transformer.
+- `loss media` è la cross entropy media sulle sequenze dell'insieme, calcolata sulle probabilità restituite da `forward_transformer`.
+
+> [!NOTE]
+> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
+
+Il test usa sequenze distinte da quelle di training, ma sono permutazioni di configurazioni già viste. Il risultato non dimostra che il modello funzioni con lunghezze o distribuzioni diverse. I numeri possono cambiare se si modificano layer o epoche.
+
+Per stampare dopo il training anche le matrici dei primi esempi di training, imposta `PRINT_FIRST_INPUTS` all'inizio di `main.c` e ricompila. Impostalo a `0` per disattivare la stampa. La MLP mostra l'immagine in forma testuale, l'input `1 × 784` e l'output `1 × 10` di probabilità; il Transformer mostra le lettere A/B e le matrici `5 × 2` di input e probabilità softmax. La stampa spiega anche le quattro dimensioni mostrate da ArrayFire, per esempio `[5 2 1 1]`.
+
+Per capire `solo token`, considera una sequenza del test:
+
+```text
+Sequenza:            B B A A A
+Risposta attesa:     A A A A A
+Transformer:         A A A A A   → 5 risposte corrette su 5
+Risposta solo token: B B A A A   → 3 risposte corrette su 5
+```
+
+La regola copia ciascun token nella posizione corrispondente; i primi due risultati sono quindi sbagliati perché la maggioranza è A. Il conteggio `24/40` somma le risposte corrette sulle otto sequenze di test. Il Transformer riceve invece tutti i cinque vettori dei token e può usare l'attenzione per combinarne le informazioni. A e B sono rappresentati dai vettori fissi `[1, 0]` e `[0, 1]`: in questo esempio non c'è un livello di embedding appreso.
 
 ## Memoria e durata dei risultati
 

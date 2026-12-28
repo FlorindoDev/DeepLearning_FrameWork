@@ -18,7 +18,8 @@
 - [Modulo loss](#modulo-loss)
 - [Modulo optimizers](#modulo-optimizers)
 - [Modulo models](#modulo-models)
-- [Modulo main: test e MNIST](#modulo-main-test-e-mnist)
+- [Modulo main: MLP e Transformer](#modulo-main-mlp-e-transformer)
+- [Come leggere l'output](#come-leggere-loutput)
 - [Modulo setup: Makefile e scripts](#modulo-setup-makefile-e-scripts)
 - [Memoria e limiti attuali](#memoria-e-limiti-attuali)
 
@@ -143,7 +144,7 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` parte invece il training MNIST, seguito da una valutazione sui set di training e test dopo ogni epoca.
+`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` viene eseguito il modello scelto all'inizio di `main.c`: per default è il Transformer sul dataset di maggioranza A/B, che non richiede MNIST.
 
 Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
@@ -160,7 +161,7 @@ Il progetto è un framework didattico scritto in C. ArrayFire gestisce le matric
 | [loss](loss/loss.c) | Cross entropy e derivata |
 | [optimizers](optimizers/optimizer.c) | Aggiornamento dei parametri con SGD |
 | [models](models/README.md) | MLP per classificazione e Transformer a una testa |
-| [main.c](main.c), [data/mnist_loader.c](data/mnist_loader.c) | Configurazione, caricamento e training MNIST |
+| [main.c](main.c), [data](data) | Scelta del modello, dati MNIST e sequenze A/B |
 | [tests](tests/README.md) | Test delle operazioni, dei grafi e dei mini-batch |
 | [Makefile](Makefile), [scripts](scripts) | Compilazione e download di ArrayFire |
 
@@ -251,13 +252,15 @@ Per funzioni, collegamenti e memoria, consulta il [README di container](containe
 
 ## Modulo AutoGrad: backpropagation
 
-[AutoGrad](autograd/README.md) percorre il grafo dalla loss verso i suoi padri. Durante il percorso calcola quanto ogni parametro ha contribuito alla loss.
+AutoGrad percorre il grafo dalla loss verso i suoi padri e calcola i gradienti dei valori e dei parametri.
 
-Nel percorso della MLP:
+Nei nodi di operazione, i campi dei gradienti si riferiscono agli ingressi dell'operazione:
 
-- `gradiente_input_1` conserva il gradiente per il primo ingresso di un'operazione;
-- nel nodo prodotto, `gradiente_input_2` conserva quello per il peso;
-- nei nodi peso e bias, `gradiente_input_1` conserva il gradiente usato da SGD.
+- `gradiente_input_1` conserva il gradiente per il primo ingresso;
+- nei nodi prodotto e divisione, `gradiente_input_2` conserva quello per il secondo ingresso;
+- nella somma della MLP il gradiente del bias viene calcolato quando si visita il nodo bias.
+
+Nei nodi peso e bias, `gradiente_input_1` contiene il gradiente usato da SGD.
 
 Per esempio, per `M = H * W`, se `G` è il gradiente ricevuto rispetto a `M`, i due gradienti sono `G * Wᵀ` per `H` e `Hᵀ * G` per `W`.
 
@@ -315,21 +318,100 @@ sgd(&parametro->valore, parametro->gradiente_input_1, 0.01);
 
 Il modulo [models](models/README.md) contiene una MLP per classificazione e un'implementazione iniziale di Transformer, entrambe con forward e training. Il README dedicato descrive le funzioni, le dimensioni, la gestione della memoria, gli esempi d'uso e i limiti attuali.
 
-## Modulo main: test e MNIST
+## Modulo main: MLP e Transformer
 
-[main.c](main.c) carica MNIST, crea una rete `784 → 64 → 10` e la allena con ReLU, softmax e cross entropy. Per default usa 5 epoche, batch da 1, fino a 60.000 esempi di training e 10.000 di test.
+All'inizio di [main.c](main.c) cambia `MODEL_TO_RUN` e ricompila per scegliere:
+
+| Valore | Esecuzione |
+| --- | --- |
+| `MODEL_TRANSFORMER` | Transformer sulla maggioranza nelle sequenze A/B; è la scelta iniziale |
+| `MODEL_MLP` | MLP sul dataset MNIST |
+| `MODEL_ENTRAMBI` | Prima MLP su MNIST, poi Transformer sulla maggioranza A/B |
+
+Per stampare a fine training i primi input di training e le rispettive matrici di output, modifica anche questa impostazione in `main.c` e ricompila:
+
+```c
+#define PRINT_FIRST_INPUTS 3
+```
+
+Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più esempi di quelli disponibili, vengono mostrati tutti quelli presenti. Con `MODEL_ENTRAMBI` l'impostazione si applica a ciascun modello.
+
+### Transformer: maggioranza A/B
+
+Il dataset in [majority_ab.c](data/majority_ab.c) genera tutte le 32 sequenze di cinque token A/B. Ogni token è rappresentato da due feature: `A = [1, 0]`, `B = [0, 1]`. Per ogni posizione il target indica la maggioranza dell'intera sequenza: `[1, 0]` se prevale A, `[0, 1]` se prevale B. Per esempio, un token B deve produrre A in `A A A A B`, ma B in `A A B B B`: guardare solo il token corrente non basta.
+
+Il training usa 24 sequenze e il test usa le altre 8, senza ripetere una sequenza tra i due insiemi. Entrambi sono bilanciati tra maggioranza A e maggioranza B. Il test comprende i casi vicini alla soglia, con due o tre B: sono combinazioni non viste, ma permutazioni di configurazioni presenti nel training. Non misurano quindi la generalizzazione a conteggi o lunghezze nuove.
+
+Il programma inizializza una MLP interna con i layer indicati in `TRANSFORMER_HIDDEN_LAYERS` all'inizio di `main.c`: inizialmente `{4}`, cioè un layer nascosto da 4 neuroni. Per esempio, `{8, 4}` crea due layer nascosti; l'input e l'output restano di dimensione 2. Il seed è fissato per riprodurre l'esperimento.
+
+Il training usa `TRANSFORMER_EPOCHS` epoche, inizialmente 1000. Il programma stampa struttura della MLP, loss media e token corretti per training e test, prima e dopo il training. Mostra inoltre le predizioni delle sequenze di test e una baseline che risponde con il solo token corrente. Con il seed e la configurazione iniziali, il test raggiunge 40/40 token corretti, contro 24/40 della baseline; risultati diversi sono possibili cambiando configurazione.
+
+Quando è selezionato solo il Transformer, puoi indicare da riga di comando le epoche e, facoltativamente, le dimensioni dei layer nascosti:
+
+```bash
+./frame_work 500
+./frame_work 1000 8 4
+```
+
+Il secondo esempio esegue 1000 epoche con una MLP `2 → 8 → 4 → 2`. Tutte le dimensioni devono essere positive. Con `MODEL_ENTRAMBI`, gli argomenti della riga di comando sono riservati alla MLP su MNIST; cambia `TRANSFORMER_EPOCHS` e `TRANSFORMER_HIDDEN_LAYERS` in `main.c` per configurare il Transformer.
+
+### MLP: MNIST
+
+Quando è selezionata la MLP, [main.c](main.c) carica MNIST e la allena con ReLU, softmax e cross entropy. I layer nascosti si impostano all'inizio di `main.c` in `MLP_HIDDEN_LAYERS`: il valore iniziale `{64}` crea una rete `784 → 64 → 10`, mentre `{128, 64}` crea `784 → 128 → 64 → 10`. Le dimensioni di ingresso e uscita rimangono 784 e 10. Per default il training usa 5 epoche, batch da 1, fino a 60.000 esempi di training e 10.000 di test.
 
 Dopo ogni epoca valuta separatamente entrambi i set e stampa la **loss media** e l'**accuratezza**, con il numero di esempi classificati correttamente. Le metriche di training sono calcolate con i pesi aggiornati alla fine dell'epoca; la valutazione aggiuntiva non modifica i pesi e richiede un passaggio sull'intero training set.
 
-Puoi indicare valori diversi nell'ordine `epoche`, `batch_size`, `esempi_train`, `esempi_test`. Per esempio, per una prova veloce:
+Puoi indicare valori diversi nell'ordine `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, le dimensioni dei layer nascosti. Per esempio:
 
 ```bash
 ./frame_work 2 64 512 128
+./frame_work 2 64 512 128 128 64
 ```
 
-Il numero di esempi è un limite: se supera quelli disponibili, vengono usati tutti quelli presenti. Il training percorre gli esempi nello stesso ordine a ogni epoca. Il dataset completo di input e target viene caricato in memoria.
+Il secondo comando crea una MLP `784 → 128 → 64 → 10`; le dimensioni dei layer devono essere positive. Questi argomenti si applicano alla MLP anche con `MODEL_ENTRAMBI`. Il numero di esempi è un limite: se supera quelli disponibili, vengono usati tutti quelli presenti. Il training percorre gli esempi nello stesso ordine a ogni epoca. Il dataset completo di input e target viene caricato in memoria.
 
 I test non sono nel main: `make test` li esegue senza avviare MNIST. I grafi e i controlli sono descritti nel [README dei test](tests/README.md).
+
+## Come leggere l'output
+
+Con la **MLP su MNIST**, dopo ogni epoca il programma stampa una riga per il training e una per il test. Per esempio:
+
+```text
+MLP: 784 -> 64 -> 10 | epoche: 1 | batch: 2
+Epoca 1/1
+  Training - Loss: 1.8318  |  Accuratezza: 50.00% (2/4 esempi corretti)
+  Test - Loss: 2.3074  |  Accuratezza: 25.00% (1/4 esempi corretti)
+```
+
+`784 -> 64 -> 10` indica la dimensione dell'input, del livello nascosto e dell'output; `batch` è il numero massimo di esempi per aggiornamento. La **loss** è la cross entropy media, mentre l'**accuratezza** indica quante cifre sono state classificate correttamente. Le due righe valutano insiemi diversi usando i pesi aggiornati alla fine dell'epoca.
+
+Con il **Transformer**, il programma riporta i risultati prima e dopo il training. Un esempio dopo l'addestramento è:
+
+```text
+Training: loss media 0.0005 | Transformer 120/120 token | solo token 86/120
+B B A A A | maggioranza: A | predizioni: A A A A A
+Test: loss media 0.0010 | Transformer 40/40 token | solo token 24/40
+```
+
+Il Transformer riceve **l'intera sequenza** e produce una matrice `5 × 2`: una riga per ciascun token, con le probabilità softmax per A e per B. Il programma sceglie la classe con la probabilità più alta in ogni riga. Ogni risposta deve indicare la maggioranza dell'intera sequenza. `Transformer 40/40 token` significa che tutte le 40 risposte sulle 8 sequenze di test coincidono con la maggioranza attesa.
+
+`solo token 24/40` è una **regola di confronto**, non un altro modello: per ogni posizione copia la lettera del token che si trova lì, senza guardare gli altri token. Non sceglie sempre il primo token e non fornisce un input diverso al Transformer. Per esempio:
+
+```text
+Sequenza:            B B A A A
+Risposta attesa:     A A A A A
+Transformer:         A A A A A   → 5 risposte corrette su 5
+Risposta solo token: B B A A A   → 3 risposte corrette su 5
+```
+
+Il numero `24/40` è la somma delle risposte corrette di questa regola sulle otto sequenze di test. La loss è calcolata sulle risposte del Transformer dopo la softmax.
+
+> [!NOTE]
+> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
+
+Se `PRINT_FIRST_INPUTS` è maggiore di zero, per ogni esempio richiesto vengono stampati input e output del modello. Per la MLP, l'input `1 × 784` è accompagnato da una rappresentazione testuale dell'immagine e l'output `1 × 10` contiene le probabilità delle cifre. Per il Transformer, viene mostrata la sequenza di lettere insieme alle matrici `5 × 2` di input e output; l'output contiene le probabilità softmax di A e B per ciascun token. ArrayFire mostra quattro dimensioni: per esempio `[5 2 1 1]` significa cinque righe, due colonne e altre due dimensioni uguali a uno.
+
+Le sequenze di test sono distinte da quelle di training, ma sono permutazioni di configurazioni già viste. I numeri possono cambiare con la configurazione; questi risultati non dimostrano la generalizzazione a lunghezze nuove. Per una spiegazione più dettagliata, consulta il [README dei modelli](models/README.md#come-leggere-loutput-del-programma).
 
 ## Modulo setup: Makefile e scripts
 
@@ -339,7 +421,7 @@ Il [Makefile](Makefile) contiene i comandi per setup, compilazione e pulizia. Gl
 | --- | --- |
 | `make setup-windows` | Scarica l'installer per Windows |
 | `make setup-linux` | Scarica l'installer per Linux |
-| `make build` | Compila e collega il programma MNIST |
+| `make build` | Compila e collega il programma con MLP e Transformer |
 | `make test` | Compila ed esegue i test separati |
 | `make rebuild` | Pulisce e ricompila |
 | `make clean` | Elimina i file oggetto `.o` |
