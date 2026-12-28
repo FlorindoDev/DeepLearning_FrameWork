@@ -100,6 +100,10 @@ node* add_op(node* left_node,node* right_node, af_array target,op op){
         return add_matmul(left_node,right_node,op);
     case OP_SUM:
         return add_sum(left_node,right_node,op);
+    case OP_DIV:
+        return add_div(left_node,right_node,op);
+    case OP_TRANSPOSE:
+        return add_transpose(left_node,op);
     case OP_RELU:
         return add_activation(left_node,relu,op);
     case OP_SOFTMAX:
@@ -143,6 +147,28 @@ node* add_sum(node* left_node,node* right_node,op op){
     init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(left_node,node);
     add_child(right_node,node);
+    return node;
+}
+
+node* add_div(node* left_node,node* right_node,op op){
+
+    af_array A = 0;
+    af_div(&A, left_node->valore, right_node->valore, true);
+
+    node* node = alloc_node(TYPE_OP);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
+    add_child(left_node,node);
+    add_child(right_node,node);
+    return node;
+}
+
+node* add_transpose(node* input_node, op op){
+    af_array A = 0;
+    af_transpose(&A, input_node->valore, false);
+
+    node* node = alloc_node(TYPE_OP);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
+    add_child(input_node,node);
     return node;
 }
 

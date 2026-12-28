@@ -40,8 +40,13 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
     case OP_MATMUL:
         matmul_gradient(pre_node, cur_node);
         break;
+
     case OP_SUM:
         sum_gradient(pre_node, cur_node);
+        break;
+
+    case OP_DIV:
+        div_gradient(pre_node, cur_node);
         break;
 
     case OP_RELU:
@@ -54,6 +59,10 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
 
     case OP_CROSS_ENTROPY:
         cross_entropy_gradient(cur_node, targets);
+        break;
+
+    case OP_TRANSPOSE:
+        transpose_gradient(pre_node, cur_node);
         break;
 
     case OP_NULL:
@@ -80,17 +89,55 @@ void backwards_helper(node* cur_node, node* pre_node, af_array targets){
 */
 
 void matmul_gradient(node* pre_node, node* node){
-    struct node* weight = find_by_type(node->fathers, TYPE_WEIGHT);
-    struct node* input = first_different(node->fathers, weight);
 
-    if(input == NULL) input = first_different(node->fathers, weight);
-    if(input == NULL || weight == NULL) return;
+    struct node* left_node = get_index(node->fathers, 0);
+    struct node* right_node = get_index(node->fathers, 1);
 
-    af_array gradiente_input = input_gradient(pre_node->gradiente_input_1, weight);
-    af_array gradiente_weight = weight_gradient(pre_node->gradiente_input_1, input);
+    af_array gradiente;
+    if(get_index(pre_node->fathers, 0) == node)
+        gradiente = pre_node->gradiente_input_1;
+    else if(get_index(pre_node->fathers, 1) == node)
+        gradiente = pre_node->gradiente_input_2;
+    else return;
 
-    if(gradiente_input != NULL) _accumulate_first_gradient(node, gradiente_input);
-    if(gradiente_weight != NULL) _accumulate_second_gradient(node, gradiente_weight);
+    af_array gradiente_left = matmul_left_gradient(gradiente, right_node);
+    af_array gradiente_right = matmul_right_gradient(gradiente, left_node);
+
+    if(gradiente_left != NULL) _accumulate_first_gradient(node, gradiente_left);
+    if(gradiente_right != NULL) _accumulate_second_gradient(node, gradiente_right);
+}
+
+void div_gradient(node* pre_node, node* node){
+
+    struct node* left_node = get_index(node->fathers, 0);
+    struct node* right_node = get_index(node->fathers, 1);
+
+    af_array gradiente;
+    if(get_index(pre_node->fathers, 0) == node)
+        gradiente = pre_node->gradiente_input_1;
+    else if(get_index(pre_node->fathers, 1) == node)
+        gradiente = pre_node->gradiente_input_2;
+    else return;
+   
+    af_array gradiente_left = div_left_gradient(gradiente, right_node);
+    af_array gradiente_right = div_right_gradient(gradiente, left_node, right_node);
+
+    if(gradiente_left != NULL) _accumulate_first_gradient(node, gradiente_left);
+    if(gradiente_right != NULL) _accumulate_second_gradient(node, gradiente_right);
+
+}
+
+void transpose_gradient(node* pre_node, node* node){
+    af_array gradiente;
+    if(get_index(pre_node->fathers, 0) == node)
+        gradiente = pre_node->gradiente_input_1;
+    else if(get_index(pre_node->fathers, 1) == node)
+        gradiente = pre_node->gradiente_input_2;
+    else return;
+
+    af_array trasposto = 0;
+    if(af_transpose(&trasposto, gradiente, false) != AF_SUCCESS) return;
+    _accumulate_first_gradient(node, trasposto);
 }
 
 void sum_gradient(node* pre_node, node* node){
@@ -131,29 +178,57 @@ void cross_entropy_gradient(node* node, af_array targets){
 ################################################################
 */
 
-af_array weight_gradient(af_array gradiente, node* input){
-    af_array valore_input = 0, risultato = 0;
-    af_dtype tipo;
-    af_get_type(&tipo, gradiente);
-    af_cast(&valore_input, input->valore, tipo);
-
-    // Y = X * W: grad(W) =  H^T * grad(Y) .
-    af_matmul(&risultato, valore_input, gradiente, AF_MAT_TRANS, AF_MAT_NONE);
+af_array div_left_gradient(af_array gradiente, node* right_node){
+    af_array risultato = 0;
     
-    af_release_array(valore_input);
+    // Y = A / B: grad(A) = grad(Y) / B.
+    af_div(&risultato, gradiente, right_node->valore, true);
     return risultato;
 }
 
-af_array input_gradient(af_array gradiente, node* weight){
-    af_array valore_weight = 0, risultato = 0;
+af_array div_right_gradient(af_array gradiente, node* left_node, node* right_node){
+    af_array quadrato = 0, rapporto = 0, prodotto = 0, meno_uno = 0, risultato = 0;
+    af_dtype tipo;
+    dim_t dimensione = 1;
+
+    // Y = A / B: grad(B) = -grad(Y) * A / B^2.
+    af_mul(&quadrato, right_node->valore, right_node->valore, true);
+    af_div(&rapporto, left_node->valore, quadrato, true);
+    af_mul(&prodotto, gradiente, rapporto, true);
+    af_get_type(&tipo, prodotto);
+    af_constant(&meno_uno, -1.0, 1, &dimensione, tipo);
+    af_mul(&risultato, prodotto, meno_uno, true);
+
+    af_release_array(quadrato);
+    af_release_array(rapporto);
+    af_release_array(prodotto);
+    af_release_array(meno_uno);
+    return risultato;
+}
+
+af_array matmul_right_gradient(af_array gradiente, node* left_node){
+    af_array valore_left = 0, risultato = 0;
     af_dtype tipo;
     af_get_type(&tipo, gradiente);
-    af_cast(&valore_weight, weight->valore, tipo);
+    af_cast(&valore_left, left_node->valore, tipo);
+
+    // Y = X * W: grad(W) =  H^T * grad(Y) .
+    af_matmul(&risultato, valore_left, gradiente, AF_MAT_TRANS, AF_MAT_NONE);
+    
+    af_release_array(valore_left);
+    return risultato;
+}
+
+af_array matmul_left_gradient(af_array gradiente, node* right_node){
+    af_array valore_right = 0, risultato = 0;
+    af_dtype tipo;
+    af_get_type(&tipo, gradiente);
+    af_cast(&valore_right, right_node->valore, tipo);
 
     // Y = X * W: grad(X) = grad(Y)*W^T.
-    af_matmul(&risultato, gradiente, valore_weight, AF_MAT_NONE, AF_MAT_TRANS);
+    af_matmul(&risultato, gradiente, valore_right, AF_MAT_NONE, AF_MAT_TRANS);
     
-    af_release_array(valore_weight);
+    af_release_array(valore_right);
     return risultato;
 }
 

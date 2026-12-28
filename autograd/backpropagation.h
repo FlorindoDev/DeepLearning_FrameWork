@@ -11,12 +11,16 @@
 
     void matmul_gradient(node* pre_node, node* node);
     void sum_gradient(node* pre_node, node* node);
+    void div_gradient(node* pre_node, node* node);
+    void transpose_gradient(node* pre_node, node* node);
     void activation_fun_gradient(node* pre_node, node* node,af_array (*fun)(af_array));
     void softmax_gradient(node* pre_node, node* node);
     void cross_entropy_gradient(node* node, af_array targets);
 
-    af_array weight_gradient(af_array gradiente, node* input);
-    af_array input_gradient(af_array gradiente, node* weight);
+    af_array matmul_right_gradient(af_array gradiente, node* left_node);
+    af_array matmul_left_gradient(af_array gradiente, node* right_node);
+    af_array div_left_gradient(af_array gradiente, node* right_node);
+    af_array div_right_gradient(af_array gradiente, node* left_node, node* right_node);
     void bias_gradient(node* pre_node, node* node);
 
 #endif
