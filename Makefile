@@ -31,13 +31,13 @@ endif
 
 LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c \
               activation_functions/activation_function.c loss/loss.c \
-              models/MLP/MLP.c optimizers/optimizer.c
+              models/MLP/MLP.c models/Transformer/Transformer.c optimizers/optimizer.c
 
-LIB_HEADERS = $(wildcard container/*.h autograd/*.h activation_functions/*.h loss/*.h models/MLP/*.h optimizers/*.h) general.h
+LIB_HEADERS = $(wildcard container/*.h autograd/*.h activation_functions/*.h loss/*.h models/MLP/*.h models/Transformer/*.h optimizers/*.h) general.h
 
 TEST_SOURCES = tests/test_runner.c tests/test_common.c tests/graph_fixture.c \
                tests/test_operations.c tests/test_graph_classic.c \
-               tests/test_graph_shared.c tests/test_batches.c
+               tests/test_graph_shared.c tests/test_batches.c tests/test_transformer.c
 
 TEST_HEADERS = $(wildcard tests/*.h)
 

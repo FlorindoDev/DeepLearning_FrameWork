@@ -15,6 +15,9 @@ int main(void){
     test_batches();
     test_category("Grafo con operazioni annidate");
     test_nested_division_graph();
+    test_category("Transformer");
+    test_transformer_graph();
+    test_transformer();
     test_summary();
     return 0;
 }
