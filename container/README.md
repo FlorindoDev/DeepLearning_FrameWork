@@ -1,11 +1,13 @@
 # container: vettori e grafo
 
-Questa cartella contiene `vector`, un contenitore di puntatori a nodi, e il grafo usato dal framework. Per il significato dei gradienti e la visita all'indietro, vedi il [README di AutoGrad](../autograd/README.md).
+Questa cartella contiene `vector`, un contenitore di puntatori a nodi, e il grafo usato dal framework. Per la visita all'indietro, vedi il [README di AutoGrad](../autograd/README.md).
 
 ## Indice
 
 - [Vector](#vector)
 - [Nodo e collegamenti](#nodo-e-collegamenti)
+- [Significato dei gradienti](#significato-dei-gradienti)
+- [Esempio di utilizzo dei nodi](#esempio-di-utilizzo-dei-nodi)
 - [Costruzione e memoria](#costruzione-e-memoria)
 
 ## Vector
@@ -65,6 +67,58 @@ flowchart LR
 Nel codice, `M->fathers = [X, W]`; sia `X->childs` sia `W->childs` contengono `M`.
 
 Nella MLP le operazioni binarie sono create con l'ingresso come primo padre e il peso o bias come secondo. ReLU, softmax e loss hanno un solo padre. I collegamenti sono vettori: la struttura non impone un limite generale di due figli; il numero di operandi dipende dall'operazione.
+
+## Significato dei gradienti
+
+I campi `gradiente_input_1` e `gradiente_input_2` sono inizialmente `NULL` e vengono riempiti durante la backpropagation. **Non rappresentano sempre il gradiente rispetto al valore del nodo che li contiene.** Nei nodi operazione rappresentano i gradienti da propagare ai suoi ingressi: il primo campo corrisponde in genere al primo operando, il secondo al secondo operando. Questi operandi sono il nodo sinistro e quello destro passati a `add_op`, e nel grafo sono chiamati **padri**, non figli: i figli sono le operazioni che usano il risultato del nodo.
+
+Indicando con `L` la loss, con `Y` il valore del nodo operazione e con `G = dL/dY` il gradiente che arriva dal nodo successivo, i campi hanno questo significato:
+
+| Operazione del nodo | `gradiente_input_1` | `gradiente_input_2` |
+| --- | --- | --- |
+| `OP_MATMUL`, `Y = A * B` | Gradiente rispetto al padre sinistro `A`: `G * Bᵀ` | Gradiente rispetto al padre destro `B`: `Aᵀ * G` |
+| `OP_DIV`, `Y = A / B` | Gradiente rispetto al numeratore `A`: `G / B` | Gradiente rispetto al denominatore `B`: `-G * A / B²` |
+| `OP_SUM`, `Y = A + B` | `G`, propagato verso il primo padre `A` | Non viene riempito; nel caso della MLP il gradiente del bias `B` è calcolato visitando il nodo bias, sommando `G` sulle righe del batch |
+| `OP_TRANSPOSE`, `Y = Aᵀ` | Gradiente rispetto ad `A`: `Gᵀ` | Non usato |
+| `OP_RELU`, `Y = ReLU(A)` | Gradiente rispetto ad `A`: `G` moltiplicato elemento per elemento per la derivata di ReLU | Non usato |
+| `OP_SOFTMAX`, `Y = softmax(A)` | Gradiente rispetto ai logits `A`, ottenuto combinando `G` con la Jacobiana della softmax | Non usato |
+| `OP_CROSS_ENTROPY`, `Y = L` | Gradiente della loss rispetto alle predizioni `A`: `-target / (N * A)`, con `N` numero di esempi | Non usato; il target è un argomento della loss, non un nodo padre |
+| `OP_NULL` | Per input, pesi e bias, gradiente rispetto al valore del nodo, secondo le ipotesi descritte sotto | Non usato per questi nodi |
+
+Per esempio, se `Y = A * B` è un prodotto tra scalari con `A = 2`, `B = 3` e dalla parte successiva del grafo arriva `G = 4`, il nodo `Y` contiene `gradiente_input_1 = 12` per `A` e `gradiente_input_2 = 8` per `B`. Il gradiente rispetto al valore di `Y` è invece `4`: in questo nodo i due campi conservano i gradienti dei suoi **padri**, non quello del suo risultato.
+
+Per i nodi iniziali `TYPE_INPUT` e `TYPE_WEIGHT`, il backward copia rispettivamente il primo o il secondo campo del nodo successivo nel loro `gradiente_input_1`. Per `TYPE_BIAS` somma sulle righe il primo campo del nodo successivo. `TYPE_VAL` non ha una gestione specifica del gradiente. Per le ipotesi e i limiti della visita, vedi il [README di AutoGrad](../autograd/README.md#limiti-attuali).
+
+## Esempio di utilizzo dei nodi
+
+Supponendo di avere già gli array ArrayFire `x`, `w` e `target` con dimensioni compatibili, si può costruire un grafo e leggere i gradienti dopo il backward:
+
+```c
+#include "container/graph.h"
+#include "container/vector.h"
+#include "autograd/backpropagation.h"
+
+// x: [campioni, feature], w: [feature, classi], target: [campioni, classi]
+node* input = create_val(x, TYPE_INPUT);
+node* peso = create_val(w, TYPE_WEIGHT);
+node* prodotto = add_op(input, peso, NULL, OP_MATMUL);
+node* predizioni = add_op(prodotto, NULL, NULL, OP_SOFTMAX);
+node* loss = add_op(predizioni, NULL, target, OP_CROSS_ENTROPY);
+
+node* nodi_finali[] = {loss};
+vector foglie = {.nodes = nodi_finali, .size = 1, .length = 1};
+backwards(&foglie, target);
+
+// Gradienti rispetto agli ingressi del prodotto:
+af_array grad_input = prodotto->gradiente_input_1; // dL/dx
+af_array grad_peso = prodotto->gradiente_input_2;   // dL/dw
+
+// Nei nodi iniziali il primo campo contiene il gradiente del loro valore:
+af_array grad_input_nodo = input->gradiente_input_1; // dL/dx
+af_array grad_peso_nodo = peso->gradiente_input_1;  // dL/dw
+```
+
+Gli ultimi quattro `af_array` sono riferimenti ai campi dei nodi, non copie indipendenti. Il vettore `foglie` è locale e non possiede i nodi; al termine occorre liberare nodi, vettori di collegamento e array secondo le regole di proprietà del programma.
 
 ## Costruzione e memoria
 

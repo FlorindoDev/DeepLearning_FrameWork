@@ -37,7 +37,7 @@ Qui vengono creati i pesi `2 × 3` e `3 × 2`, con bias `1 × 3` e `1 × 2`. Pas
 
 Il vettore restituito contiene `[peso, bias, ..., input]`. Le operazioni del forward sono nodi collegati a questi nodi iniziali; non vengono inserite nel vettore del modello.
 
-Nel programma principale, i layer nascosti della MLP su MNIST si scelgono in `MLP_HIDDEN_LAYERS` all'inizio di `main.c` oppure con gli argomenti della riga di comando, come descritto nel [README principale](../README.md#mlp-mnist). L'impostazione iniziale `{64}` produce `784 → 64 → 10`.
+Per configurare la MLP su MNIST dal programma principale, vedi il [README principale](../README.md#mlp-mnist).
 
 ### Funzioni della MLP
 
@@ -197,12 +197,9 @@ Dopo il training:
 - `solo token 24/40` è il risultato di una regola di confronto: a ogni posizione prende il token che si trova **in quella posizione** e risponde con la stessa lettera. Non usa sempre il primo token, non guarda gli altri e non è un secondo modello addestrato. Non fornisce un input diverso al Transformer.
 - `loss media` è la cross entropy media sulle sequenze dell'insieme, calcolata sulle probabilità restituite da `forward_transformer`.
 
-> [!NOTE]
-> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
-
 Il test usa sequenze distinte da quelle di training, ma sono permutazioni di configurazioni già viste. Il risultato non dimostra che il modello funzioni con lunghezze o distribuzioni diverse. I numeri possono cambiare se si modificano layer o epoche.
 
-Per stampare dopo il training anche le matrici dei primi esempi di training, imposta `PRINT_FIRST_INPUTS` all'inizio di `main.c` e ricompila. Impostalo a `0` per disattivare la stampa. La MLP mostra l'immagine in forma testuale, l'input `1 × 784` e l'output `1 × 10` di probabilità; il Transformer mostra le lettere A/B e le matrici `5 × 2` di input e probabilità softmax. La stampa spiega anche le quattro dimensioni mostrate da ArrayFire, per esempio `[5 2 1 1]`.
+Per la configurazione della stampa dei primi esempi, vedi il [README principale](../README.md#modulo-main-mlp-e-transformer). La MLP mostra l'immagine in forma testuale, l'input `1 × 784` e l'output `1 × 10` di probabilità; il Transformer mostra le lettere A/B e le matrici `5 × 2` di input e probabilità softmax. La stampa spiega anche le quattro dimensioni mostrate da ArrayFire, per esempio `[5 2 1 1]`.
 
 Per capire `solo token`, considera una sequenza del test:
 

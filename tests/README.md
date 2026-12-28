@@ -167,8 +167,7 @@ Il test del ciclo confronta due epoche con chiamate manuali a `train_transformer
 
 Un ulteriore test controlla le 32 sequenze di cinque token, la separazione tra le 24 di training e le 8 di test e il bilanciamento delle classi. Con seed fissato allena il modello e verifica le predizioni sulle sequenze di test, confrontandole con la baseline che guarda soltanto il token corrente. Le sequenze di test sono permutazioni di configurazioni già presenti nel training.
 
-> [!NOTE]
-> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
+Per il significato della baseline, vedi il [README dei modelli](../models/README.md#output-del-transformer-su-a-e-b).
 
 ## File dei test
 

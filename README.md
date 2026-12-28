@@ -3,7 +3,6 @@
 ## Indice
 
 - [Introduzione](#introduzione)
-- [README dei moduli](#readme-dei-moduli)
 - [Setup ed esecuzione](#setup-ed-esecuzione)
   - [Windows](#windows)
   - [Linux](#linux)
@@ -40,15 +39,6 @@ Esempio di training della **MLP su MNIST**:
 Esempio di training del **Transformer sulla maggioranza A/B**:
 
 ![Risultati del Transformer sulle sequenze di A e B prima e dopo il training](images/transformer-maggioranza-ab.png)
-
-## README dei moduli
-
-| README | Contenuto |
-| --- | --- |
-| [container](container/README.md) | Vettori, nodi, collegamenti e gestione della memoria |
-| [AutoGrad](autograd/README.md) | Ipotesi sulle matrici, backward e significato dei gradienti |
-| [Modelli](models/README.md) | Inizializzazione, forward e utilizzo di MLP e Transformer |
-| [Test](tests/README.md) | Grafi verificati, controlli numerici e comando per eseguire i test |
 
 ## Setup ed esecuzione
 
@@ -249,37 +239,11 @@ In generale, l'elemento di riga `r` e colonna `c` si trova nel buffer all'indice
 
 ## Modulo container: grafo e vettori
 
-Il modulo [container](container/README.md) contiene il grafo e il tipo `vector`.
-
-Un nodo rappresenta un valore, un parametro o il risultato di un'operazione. I suoi **padri** (`fathers`) sono gli ingressi usati per calcolarlo; i suoi **figli** (`childs`) sono i nodi che usano il suo risultato.
-
-```mermaid
-flowchart LR
-    X["X: input"] --> M["M = X × W"]
-    W["W: peso"] --> M
-    M --> A["A = M + B"]
-    B["B: bias"] --> A
-```
-
-Nel grafo della MLP, il primo padre di un prodotto o di una somma è l'ingresso; il secondo è il peso o il bias. ReLU, softmax e cross entropy hanno un solo padre. Un `vector` conserva puntatori ai nodi e tiene traccia della capacità e del numero di elementi inseriti.
-
-Per funzioni, collegamenti e memoria, consulta il [README di container](container/README.md).
+Il [README di container](container/README.md) descrive i vettori, i nodi, i collegamenti e il significato dei campi gradiente.
 
 ## Modulo AutoGrad: backpropagation
 
-AutoGrad percorre il grafo dalla loss verso i suoi padri e calcola i gradienti dei valori e dei parametri.
-
-Nei nodi di operazione, i campi dei gradienti si riferiscono agli ingressi dell'operazione:
-
-- `gradiente_input_1` conserva il gradiente per il primo ingresso;
-- nei nodi prodotto e divisione, `gradiente_input_2` conserva quello per il secondo ingresso;
-- nella somma della MLP il gradiente del bias viene calcolato quando si visita il nodo bias.
-
-Nei nodi peso e bias, `gradiente_input_1` contiene il gradiente usato da SGD.
-
-Per esempio, per `M = H * W`, se `G` è il gradiente ricevuto rispetto a `M`, i due gradienti sono `G * Wᵀ` per `H` e `Hᵀ * G` per `W`.
-
-Il [README di AutoGrad](autograd/README.md) mostra un esempio completo di forward e backward e spiega il significato dei campi nodo per nodo.
+Il [README di AutoGrad](autograd/README.md) illustra la visita del grafo, l'uso del backward e i suoi limiti.
 
 ## Modulo activation_functions
 
@@ -388,9 +352,8 @@ Assicurati che i [file MNIST](#dataset-mnist) siano presenti, poi esegui dalla c
 make build
 ```
 
-Gli argomenti sono numeri positivi in quest'ordine: `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, una o più dimensioni dei layer nascosti quindi
+Gli argomenti sono numeri positivi in quest'ordine: `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, una o più dimensioni dei layer nascosti.
 
-`epoche`, `batch_size`, `esempi_train`, `esempi_test`, `hidden_layer_1`, `hidden_layer_1` ...  
 Per una prova veloce su Linux:
 
 ```bash
@@ -413,44 +376,7 @@ I test non sono nel main: `make test` li esegue senza avviare MNIST. I grafi e i
 
 ## Come leggere l'output
 
-Con la **MLP su MNIST**, dopo ogni epoca il programma stampa una riga per il training e una per il test. Per esempio:
-
-```text
-MLP: 784 -> 64 -> 10 | epoche: 1 | batch: 2
-Epoca 1/1
-  Training - Loss: 1.8318  |  Accuratezza: 50.00% (2/4 esempi corretti)
-  Test - Loss: 2.3074  |  Accuratezza: 25.00% (1/4 esempi corretti)
-```
-
-`784 -> 64 -> 10` indica la dimensione dell'input, del livello nascosto e dell'output; `batch` è il numero massimo di esempi per aggiornamento. La **loss** è la cross entropy media, mentre l'**accuratezza** indica quante cifre sono state classificate correttamente. Le due righe valutano insiemi diversi usando i pesi aggiornati alla fine dell'epoca.
-
-Con il **Transformer**, il programma riporta i risultati prima e dopo il training. Un esempio dopo l'addestramento è:
-
-```text
-Training: loss media 0.0005 | Transformer 120/120 token | solo token 86/120
-B B A A A | maggioranza: A | predizioni: A A A A A
-Test: loss media 0.0010 | Transformer 40/40 token | solo token 24/40
-```
-
-Il Transformer riceve **l'intera sequenza** e produce una matrice `5 × 2`: una riga per ciascun token, con le probabilità softmax per A e per B. Il programma sceglie la classe con la probabilità più alta in ogni riga. Ogni risposta deve indicare la maggioranza dell'intera sequenza. `Transformer 40/40 token` significa che tutte le 40 risposte sulle 8 sequenze di test coincidono con la maggioranza attesa.
-
-`solo token 24/40` è una **regola di confronto**, non un altro modello: per ogni posizione copia la lettera del token che si trova lì, senza guardare gli altri token. Non sceglie sempre il primo token e non fornisce un input diverso al Transformer. Per esempio:
-
-```text
-Sequenza:            B B A A A
-Risposta attesa:     A A A A A
-Transformer:         A A A A A   → 5 risposte corrette su 5
-Risposta solo token: B B A A A   → 3 risposte corrette su 5
-```
-
-Il numero `24/40` è la somma delle risposte corrette di questa regola sulle otto sequenze di test. La loss è calcolata sulle risposte del Transformer dopo la softmax.
-
-> [!NOTE]
-> **`solo token` non partecipa al training**: serve soltanto a mostrare quante risposte si indovinerebbero senza considerare il contesto.
-
-Se `PRINT_FIRST_INPUTS` è maggiore di zero, per ogni esempio richiesto vengono stampati input e output del modello. Per la MLP, l'input `1 × 784` è accompagnato da una rappresentazione testuale dell'immagine e l'output `1 × 10` contiene le probabilità delle cifre. Per il Transformer, viene mostrata la sequenza di lettere insieme alle matrici `5 × 2` di input e output; l'output contiene le probabilità softmax di A e B per ciascun token. ArrayFire mostra quattro dimensioni: per esempio `[5 2 1 1]` significa cinque righe, due colonne e altre due dimensioni uguali a uno.
-
-Le sequenze di test sono distinte da quelle di training, ma sono permutazioni di configurazioni già viste. I numeri possono cambiare con la configurazione; questi risultati non dimostrano la generalizzazione a lunghezze nuove. Per una spiegazione più dettagliata, consulta il [README dei modelli](models/README.md#come-leggere-loutput-del-programma).
+Il [README dei modelli](models/README.md#come-leggere-loutput-del-programma) spiega le metriche e mostra esempi dell'output della MLP e del Transformer, inclusa la regola di confronto `solo token`.
 
 ## Modulo setup: Makefile e scripts
 
@@ -470,9 +396,4 @@ Su Linux il collegamento usa il backend CPU di ArrayFire e `-lm`. I download son
 
 ## Memoria e limiti attuali
 
-- Un `vector` contiene puntatori: liberare il vettore non libera automaticamente i nodi. `resize_vector` e `join_vectors` restituiscono nuovi contenitori e liberano quelli originali.
-- `forward_mlp` e `train_mlp` eliminano le operazioni precedenti. Per conservare una matrice oltre quella pulizia, bisogna mantenere un handle indipendente con `af_retain_array` o `af_copy_array` e rilasciarlo quando non serve più.
-- Il backward segue la struttura della MLP, con input a sinistra e peso o bias a destra. Il comportamento per grafi arbitrari con rami condivisi non è ancora garantito.
-- Il training MNIST carica input e target completi in memoria; i mini-batch sono ricavati da queste matrici.
-
-Per i dettagli consulta i README di [container](container/README.md), [AutoGrad](autograd/README.md) e [models](models/README.md).
+Consulta i README di [container](container/README.md#costruzione-e-memoria), [AutoGrad](autograd/README.md#limiti-attuali) e [models](models/README.md#memoria-e-durata-dei-risultati) per la gestione della memoria e i limiti dei rispettivi moduli.
