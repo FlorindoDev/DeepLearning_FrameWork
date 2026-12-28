@@ -120,6 +120,21 @@ void train(loss_fun loss, af_array target, vector* graph, activation_fun activat
     _update_weights(graph);
 }
 
+node* forward(vector* graph, activation_fun activation){
+    _clear_mlp(graph);
+    node* current = graph->nodes[graph->length - 1];
+
+    for(int i = 0; i < graph->length - 1; i += 2){
+        // Il primo padre e l'ingresso, il secondo e il peso o il bias.
+        current = add_op(current, graph->nodes[i], NULL, OP_MATMUL);
+        current = add_op(current, graph->nodes[i + 1], NULL, OP_SUM);
+        if(i + 2 < graph->length - 1 && activation == RELU){
+            current = add_op(current, NULL, NULL, OP_RELU);
+        }
+    }
+    return add_op(current, NULL, NULL, OP_SOFTMAX);
+}
+
 void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun activation, int epochs, int batch_size){
     
     if(epochs <= 0) return;
@@ -168,21 +183,6 @@ void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun ac
         }
     }
     if(eseguito) _clear_mlp(graph);
-}
-
-node* forward(vector* graph, activation_fun activation){
-    _clear_mlp(graph);
-    node* current = graph->nodes[graph->length - 1];
-
-    for(int i = 0; i < graph->length - 1; i += 2){
-        // Il primo padre e l'ingresso, il secondo e il peso o il bias.
-        current = add_op(current, graph->nodes[i], NULL, OP_MATMUL);
-        current = add_op(current, graph->nodes[i + 1], NULL, OP_SUM);
-        if(i + 2 < graph->length - 1 && activation == RELU){
-            current = add_op(current, NULL, NULL, OP_RELU);
-        }
-    }
-    return add_op(current, NULL, NULL, OP_SOFTMAX);
 }
 
 
