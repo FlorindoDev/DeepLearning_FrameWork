@@ -5,7 +5,8 @@
     #include <arrayfire.h>
 
     typedef enum activation_fun{
-        RELU
+        RELU,
+        SOFTMAX
     }activation_fun;
 
     typedef enum loss_fun{

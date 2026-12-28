@@ -25,7 +25,7 @@ static int evaluate(vector* model, const mnist_data* data, const char* name){
     af_array training_input = input_node->valore;
     input_node->valore = data->input;
 
-    node* output = forward(model, RELU);
+    node* output = forward_mlp(model, RELU, SOFTMAX);
     af_array loss = cross_entropy(output->valore, data->target);
     double* predictions = malloc((size_t)data->count * MNIST_CLASSES * sizeof *predictions);
     double loss_value = 0;

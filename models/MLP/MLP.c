@@ -1,5 +1,4 @@
 #include "MLP.h"
-#include "../../optimizers/optimizer.h"
 
 /*
 ################################################################
@@ -107,12 +106,12 @@ void _update_weights(vector* graph){
     }
 }
 
-void train(loss_fun loss, af_array target, vector* graph, activation_fun activation){
-    node* output = forward(graph, activation);
+void train_mlp(loss_fun loss, af_array target, vector* graph, activation_fun activation, activation_fun output_fun){
+    node* prediction = forward_mlp(graph, activation, output_fun);
     node* node_loss = NULL;
 
     if(loss == CROSS_ENTROPY)
-        node_loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);
+        node_loss = add_op(prediction, NULL, target, OP_CROSS_ENTROPY);
 
     node* nodi[] = {node_loss};
     vector leafs = {.nodes = nodi, .size = 1, .length = 1};
@@ -120,7 +119,7 @@ void train(loss_fun loss, af_array target, vector* graph, activation_fun activat
     _update_weights(graph);
 }
 
-node* forward(vector* graph, activation_fun activation){
+node* forward_mlp(vector* graph, activation_fun activation, activation_fun output_fun){
     _clear_mlp(graph);
     node* current = graph->nodes[graph->length - 1];
 
@@ -132,6 +131,8 @@ node* forward(vector* graph, activation_fun activation){
             current = add_op(current, NULL, NULL, OP_RELU);
         }
     }
+    if(output_fun == RELU) return add_op(current, NULL, NULL, OP_RELU);
+
     return add_op(current, NULL, NULL, OP_SOFTMAX);
 }
 
@@ -174,7 +175,7 @@ void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun ac
             }
 
             input_node->valore = input_batch;
-            train(loss, target_batch, graph, activation);
+            train_mlp(loss, target_batch, graph, activation, SOFTMAX);
             input_node->valore = input;
             af_release_array(input_batch);
             af_release_array(target_batch);

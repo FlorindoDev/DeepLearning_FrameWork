@@ -18,7 +18,7 @@ static void train_manually(vector* graph, af_array target){
             test_assert(af_index(&xb, input, 2, indices) == AF_SUCCESS, "batch input");
             test_assert(af_index(&yb, target, 2, indices) == AF_SUCCESS, "batch target");
             input_node->valore = xb;
-            train(CROSS_ENTROPY, yb, graph, RELU);
+            train_mlp(CROSS_ENTROPY, yb, graph, RELU, SOFTMAX);
             input_node->valore = input;
             af_release_array(xb); af_release_array(yb);
         }
@@ -50,9 +50,9 @@ void test_batches(void){
     train_loop(CROSS_ENTROPY, target, loop, RELU, 0, 2);
     test_array_close(loop->nodes[0]->valore, expected_weights, 2, 2, "zero epoche");
 
-    // Un batch più grande del dataset equivale a una chiamata a train.
+    // Un batch più grande del dataset equivale a una chiamata a train_mlp.
     train_loop(CROSS_ENTROPY, target, loop, RELU, 1, 10);
-    train(CROSS_ENTROPY, target, manual, RELU);
+    train_mlp(CROSS_ENTROPY, target, manual, RELU, SOFTMAX);
     test_assert(af_get_data_ptr(expected_weights, manual->nodes[0]->valore) == AF_SUCCESS, "pesi batch completo");
     test_array_close(loop->nodes[0]->valore, expected_weights, 2, 2, "batch più grande del dataset");
     _free_mlp(loop); _free_mlp(manual);
