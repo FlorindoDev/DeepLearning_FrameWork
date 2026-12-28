@@ -1,12 +1,14 @@
 # Test del framework
 
-Questi test controllano le operazioni, due grafi e il training a mini-batch. Non richiedono il dataset MNIST: usano matrici piccole con valori noti.
+Questi test controllano le operazioni, i grafi e il training a mini-batch. Non richiedono il dataset MNIST: usano matrici piccole con valori noti.
 
 ## Indice
 
 - [Come eseguire i test](#come-eseguire-i-test)
 - [Grafo 1: MLP classica](#grafo-1-mlp-classica)
 - [Grafo 2: rami condivisi](#grafo-2-rami-condivisi)
+- [Grafi 3 e 4: divisione e trasposta](#grafi-3-e-4-divisione-e-trasposta)
+- [Grafo 5: prodotto al denominatore](#grafo-5-prodotto-al-denominatore)
 - [Cosa viene controllato](#cosa-viene-controllato)
 - [File dei test](#file-dei-test)
 
@@ -18,7 +20,7 @@ Dalla cartella principale del progetto:
 make test
 ```
 
-Il comando compila ed esegue `framework_tests`. Ogni test mostra il proprio numero, cosa controlla e `OK` se passa. I controlli sui gradienti mostrano anche il numero di derivate confrontate e l'errore massimo rispetto alla differenza finita. Al primo errore il programma mostra il controllo fallito e termina con un codice diverso da zero. Serve ArrayFire, come per il resto del progetto.
+Il comando compila ed esegue `framework_tests`. La console raggruppa i test per categoria e mostra i singoli controlli riusciti, con le dimensioni delle matrici e, per i grafi MLP, gli errori massimi dei gradienti. Al primo errore il programma mostra il controllo fallito e termina con un codice diverso da zero. Serve ArrayFire, come per il resto del progetto.
 
 ## Grafo 1: MLP classica
 
@@ -69,6 +71,44 @@ flowchart LR
     Y["Target"] -. "argomento della loss" .-> L
 ```
 
+## Grafi 3 e 4: divisione e trasposta
+
+I due grafi calcolano rispettivamente `trasposta(X) / W` e `(A × B) / trasposta(X × W)` su matrici non quadrate. Verificano la trasposta come primo e come secondo padre della divisione, i valori del forward e i gradienti di tutti gli ingressi. I gradienti sono confrontati con differenze finite di una somma pesata dell'output, usando un gradiente in ingresso fissato. I test usano operandi della stessa forma dopo la trasposta, senza broadcasting.
+
+**Grafo 3: trasposta al numeratore**
+
+```mermaid
+flowchart LR
+    X["X: input 2×3"] --> T["T = trasposta(X): 3×2"]
+    T -->|"primo padre"| D["D = T / W: 3×2"]
+    W["W: peso 3×2"] -->|"secondo padre"| D
+```
+
+**Grafo 4: prodotti e trasposta al denominatore**
+
+```mermaid
+flowchart LR
+    A["A: input 3×2"] --> N["N = A × B: 3×2"]
+    B["B: peso 2×2"] --> N
+    X["X: input 2×3"] --> M["M = X × W: 2×3"]
+    W["W: peso 3×3"] --> M
+    M --> T["T = trasposta(M): 3×2"]
+    N -->|"primo padre"| D["D = N / T: 3×2"]
+    T -->|"secondo padre"| D
+```
+
+## Grafo 5: prodotto al denominatore
+
+Questo grafo calcola `A / (X × W)`. Il prodotto è il secondo padre della divisione: il test verifica il forward e confronta i gradienti di `A`, `X` e `W` con differenze finite di una somma pesata dell'output. I risultati numerici sono calcolati indipendentemente con normali operazioni in C.
+
+```mermaid
+flowchart LR
+    X["X: input"] --> M["M = X × W"]
+    W["W: peso"] --> M
+    A["A: input"] -->|"primo padre"| D["D = A / M"]
+    M -->|"secondo padre"| D
+```
+
 ## Cosa viene controllato
 
 | Controllo | Come viene verificato |
@@ -76,10 +116,12 @@ flowchart LR
 | Struttura | Numero e ordine dei padri, operazioni a un ingresso e attivazione condivisa |
 | Forward dei grafi | Prodotti, somme, ReLU, softmax e loss confrontati con calcoli indipendenti in C |
 | Gradienti dei grafi | Ogni elemento dei gradienti di input, pesi e bias confrontato con una differenza finita centrata |
+| Divisione e trasposta | Forward, gradienti locali e gradienti degli ingressi confrontati con differenze finite, per entrambi gli ordini dei padri |
+| Operazioni annidate | Divisione per un prodotto e gradienti di tutti e tre gli ingressi confrontati con differenze finite |
 | Funzioni singole | ReLU e derivata, softmax e Jacobiana, cross entropy e derivata, aggiornamento SGD |
 | Mini-batch | Confronto con chiamate manuali a `train`, batch finale parziale, batch più grande del dataset e zero epoche |
 
-Per il confronto numerico dei gradienti si usa `epsilon = 1e-6` e una tolleranza assoluta di `2e-6`. Nei due grafi il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
+Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza assoluta è `2e-6` per i grafi MLP e `1e-6` per divisione e trasposta. Nei grafi MLP il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
 
 I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili o la gestione di ogni errore di ArrayFire.
 
@@ -91,6 +133,6 @@ I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili 
 | `test_common.c/.h` | Controlli e funzioni condivise sulle matrici |
 | `graph_fixture.c/.h` | Costruisce i grafi e confronta forward e gradienti |
 | `test_graph_classic.c` | Struttura e calcoli della MLP classica |
-| `test_graph_shared.c` | Struttura e calcoli del grafo con rami condivisi |
+| `test_graph_shared.c` | Grafi con rami condivisi, divisione, trasposta e prodotto annidato |
 | `test_operations.c` | Attivazioni, loss, loro derivate e SGD |
 | `test_batches.c` | Training a mini-batch |
