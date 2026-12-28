@@ -43,6 +43,7 @@ void test_batches(void){
     test_array_close(loop->nodes[1]->valore, expected_bias, 1, 2, "mini-batch: bias");
     test_array_close(loop->nodes[2]->valore, x, 3, 2, "mini-batch: input ripristinato");
     test_assert(loop->nodes[2]->childs == NULL, "mini-batch: operazioni liberate");
+    test_micro("Mini-batch: operazioni temporanee liberate");
     test_pass("2 epoche, 3 esempi e batch da 2: confrontati pesi, bias e input.");
 
     test_begin("Training: zero epoche e batch completo");

@@ -6,15 +6,23 @@
 static int started = 0;
 static int passed = 0;
 
+void test_category(const char* name){
+    printf("\n=== %s ===\n", name);
+}
+
+void test_micro(const char* detail){
+    printf("    [OK] %s\n", detail);
+}
+
 void test_begin(const char* name){
     started++;
-    printf("[%d/%d] %s... ", started, TEST_TOTAL, name);
+    printf("\n[%d/%d] %s\n", started, TEST_TOTAL, name);
     fflush(stdout);
 }
 
 void test_pass(const char* detail){
     passed++;
-    printf("OK\n       %s\n", detail);
+    printf("    Test completato: %s\n", detail);
 }
 
 void test_summary(void){
@@ -51,6 +59,13 @@ void test_array_close(af_array array, const double* expected, dim_t rows, dim_t 
     double* actual = malloc((size_t)(rows * columns) * sizeof *actual);
     test_assert(actual != NULL, "allocazione test");
     test_assert(af_get_data_ptr(actual, array) == AF_SUCCESS, message);
-    for(dim_t i = 0; i < rows * columns; i++) test_close(actual[i], expected[i], TEST_TOLERANCE, message);
+    for(dim_t i = 0; i < rows * columns; i++){
+        char label[256];
+        snprintf(label, sizeof label, "%s [%lld,%lld]", message,
+                 (long long)(i % rows), (long long)(i / rows));
+        test_close(actual[i], expected[i], TEST_TOLERANCE, label);
+    }
     free(actual);
+    printf("    [OK] %s: %lld valori (%lld x %lld)\n", message,
+           (long long)(rows * columns), (long long)rows, (long long)columns);
 }

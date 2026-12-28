@@ -135,6 +135,7 @@ double graph_check_gradients(const graph_data* data, int shared){
     double max_error = 0;
     for(int group = 0; group < groups; group++){
         double actual[4];
+        double group_error = 0;
         test_assert(params[group]->gradiente_input_1 != NULL, names[group]);
         dim_t dims[4];
         test_assert(af_get_dims(&dims[0], &dims[1], &dims[2], &dims[3], params[group]->gradiente_input_1) == AF_SUCCESS, names[group]);
@@ -149,10 +150,13 @@ double graph_check_gradients(const graph_data* data, int shared){
             double numerical = (evaluate_loss(&plus, shared) - evaluate_loss(&minus, shared)) / 2e-6;
             double error = fabs(actual[i] - numerical);
             if(error > max_error) max_error = error;
+            if(error > group_error) group_error = error;
             char label[80];
             snprintf(label, sizeof label, "gradiente %s[%d]", names[group], i);
             test_close(actual[i], numerical, 2e-6, label);
         }
+        printf("    [OK] Gradiente %s: %d valori, errore massimo %.2e\n",
+               names[group], counts[group], group_error);
     }
     graph_free(&graph);
     return max_error;

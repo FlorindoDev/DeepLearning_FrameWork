@@ -10,6 +10,7 @@ void test_classic_graph(void){
     test_assert(graph.m1->fathers->nodes[1] == graph.w1, "MLP: peso a destra");
     test_assert(graph.a1->fathers->nodes[1] == graph.b1, "MLP: bias a destra");
     test_assert(graph.h->fathers->length == 1, "MLP: ReLU a un ingresso");
+    test_micro("Struttura: ordine dei padri e numero di ingressi");
     graph_check_forward(&graph, &data, 0);
     graph_free(&graph);
     test_pass("Padri, prodotti, bias, ReLU, softmax e loss su 2 esempi.");

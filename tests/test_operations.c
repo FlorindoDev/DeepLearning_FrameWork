@@ -36,6 +36,7 @@ void test_operations(void){
         double expected = expected_p[n + 2*i] * ((i == j ? 1.0 : 0.0) - expected_p[n + 2*j]);
         test_close(actual_j[n + 2*i + 4*j], expected, TEST_TOLERANCE, "Jacobiana softmax");
     }
+    test_micro("Jacobiana softmax: tutti gli 8 valori");
     af_release_array(jacobian);
     test_pass("Probabilità e 8 valori della Jacobiana per 2 esempi.");
 
