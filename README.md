@@ -144,7 +144,7 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` viene eseguito il modello scelto all'inizio di `main.c`: per default è il Transformer sul dataset di maggioranza A/B, che non richiede MNIST.
+`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` viene eseguito il modello scelto all'inizio di `main.c`. La MLP richiede i file MNIST; il Transformer usa il dataset di maggioranza A/B incluso nel progetto.
 
 Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
@@ -324,7 +324,7 @@ All'inizio di [main.c](main.c) cambia `MODEL_TO_RUN` e ricompila per scegliere:
 
 | Valore | Esecuzione |
 | --- | --- |
-| `MODEL_TRANSFORMER` | Transformer sulla maggioranza nelle sequenze A/B; è la scelta iniziale |
+| `MODEL_TRANSFORMER` | Transformer sulla maggioranza nelle sequenze A/B |
 | `MODEL_MLP` | MLP sul dataset MNIST |
 | `MODEL_ENTRAMBI` | Prima MLP su MNIST, poi Transformer sulla maggioranza A/B |
 
@@ -346,7 +346,7 @@ Il programma inizializza una MLP interna con i layer indicati in `TRANSFORMER_HI
 
 Il training usa `TRANSFORMER_EPOCHS` epoche, inizialmente 1000. Il programma stampa struttura della MLP, loss media e token corretti per training e test, prima e dopo il training. Mostra inoltre le predizioni delle sequenze di test e una baseline che risponde con il solo token corrente. Con il seed e la configurazione iniziali, il test raggiunge 40/40 token corretti, contro 24/40 della baseline; risultati diversi sono possibili cambiando configurazione.
 
-Quando è selezionato solo il Transformer, puoi indicare da riga di comando le epoche e, facoltativamente, le dimensioni dei layer nascosti:
+Quando in `main.c` è selezionato **solo il Transformer**, ricompila con `make build` e puoi indicare da riga di comando le epoche e, facoltativamente, le dimensioni dei layer nascosti:
 
 ```bash
 ./frame_work 500
@@ -361,14 +361,38 @@ Quando è selezionata la MLP, [main.c](main.c) carica MNIST e la allena con ReLU
 
 Dopo ogni epoca valuta separatamente entrambi i set e stampa la **loss media** e l'**accuratezza**, con il numero di esempi classificati correttamente. Le metriche di training sono calcolate con i pesi aggiornati alla fine dell'epoca; la valutazione aggiuntiva non modifica i pesi e richiede un passaggio sull'intero training set.
 
-Puoi indicare valori diversi nell'ordine `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, le dimensioni dei layer nascosti. Per esempio:
+Per usare i comandi seguenti, seleziona prima la MLP all'inizio di `main.c`:
 
-```bash
-./frame_work 2 64 512 128
-./frame_work 2 64 512 128 128 64
+```c
+#define MODEL_TO_RUN MODEL_MLP
 ```
 
-Il secondo comando crea una MLP `784 → 128 → 64 → 10`; le dimensioni dei layer devono essere positive. Questi argomenti si applicano alla MLP anche con `MODEL_ENTRAMBI`. Il numero di esempi è un limite: se supera quelli disponibili, vengono usati tutti quelli presenti. Il training percorre gli esempi nello stesso ordine a ogni epoca. Il dataset completo di input e target viene caricato in memoria.
+Assicurati che i [file MNIST](#dataset-mnist) siano presenti, poi esegui dalla cartella principale del progetto:
+
+```bash
+make build
+```
+
+Gli argomenti sono numeri positivi in quest'ordine: `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, una o più dimensioni dei layer nascosti quindi
+
+`epoche`, `batch_size`, `esempi_train`, `esempi_test`, `hidden_layer_1`, `hidden_layer_1` ...  
+Per una prova veloce su Linux:
+
+```bash
+./frame_work 5 2 60000 10000
+./frame_work 5 2 60000 10000 8 4
+```
+
+Su Windows, da PowerShell, usa gli stessi argomenti con l'eseguibile Windows:
+
+```powershell
+.\frame_work.exe 1 2 4 4
+.\frame_work.exe 1 2 4 4 8 4
+```
+
+Entrambi gli esempi eseguono un'epoca con batch da 2, usando al massimo 4 esempi di training e 4 di test. Il primo usa `MLP_HIDDEN_LAYERS` da `main.c` (inizialmente `{64}`); il secondo lo sostituisce con `{8, 4}`, creando una MLP `784 → 8 → 4 → 10`. Sono prove di funzionamento, non valutazioni significative dell'accuratezza.
+
+Questi argomenti si applicano alla MLP anche con `MODEL_ENTRAMBI`. Con `MODEL_TRANSFORMER`, invece, gli argomenti numerici hanno il significato descritto nella sezione del Transformer: **non usare lì i comandi MNIST**. Il numero di esempi è un limite: se supera quelli disponibili, vengono usati tutti quelli presenti. Il training percorre gli esempi nello stesso ordine a ogni epoca. Il dataset completo di input e target viene caricato in memoria.
 
 I test non sono nel main: `make test` li esegue senza avviare MNIST. I grafi e i controlli sono descritti nel [README dei test](tests/README.md).
 

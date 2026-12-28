@@ -8,10 +8,10 @@
 
 // Scegli MODEL_MLP, MODEL_TRANSFORMER oppure MODEL_ENTRAMBI.
 typedef enum {MODEL_MLP, MODEL_TRANSFORMER, MODEL_ENTRAMBI} model_choice;
-#define MODEL_TO_RUN MODEL_TRANSFORMER
+#define MODEL_TO_RUN MODEL_MLP
 #define TRANSFORMER_EPOCHS 1000
 // Numero di input di training da mostrare con il relativo output a fine training.
-#define PRINT_FIRST_INPUTS 1
+#define PRINT_FIRST_INPUTS 0
 // Layer nascosti della MLP nel Transformer; per esempio {8, 4}.
 static const int TRANSFORMER_HIDDEN_LAYERS[] = {4};
 // Layer nascosti della MLP classica; per esempio {128, 64}.
