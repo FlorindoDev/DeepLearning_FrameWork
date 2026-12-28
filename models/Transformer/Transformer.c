@@ -1,0 +1,129 @@
+#include "Transformer.h"
+#include <math.h>
+
+/*
+################################################################
+# PULIZIA DEL GRAFO DEL TRANSFORMER                            #
+################################################################
+*/
+
+// I nodi iniziali di entrambi i grafi vanno conservati durante la pulizia.
+static void _clear_transformer(transformer* model){
+    vector* nodi = create_vector(model->attention->length + model->mlp->length);
+    for(int i = 0; i < model->attention->length; i++)
+        add_node(nodi, get_index(model->attention, i));
+    for(int i = 0; i < model->mlp->length; i++)
+        add_node(nodi, get_index(model->mlp, i));
+    _clear_mlp(nodi);
+    free(nodi->nodes);
+    free(nodi);
+}
+
+/*
+################################################################
+# TRANSFORMER                                                  #
+################################################################
+*/
+
+transformer* init_transformer_graph(af_array input, const int hidden_layers[], int n_hidden){
+    dim_t tokens, d_model, dim2, dim3;
+
+    // Dimensioni dell'input: [token, d_model].
+    af_get_dims(&tokens, &d_model, &dim2, &dim3, input);
+
+    transformer* model = malloc(sizeof *model);
+
+    int* layers = malloc(((size_t)n_hidden + 2) * sizeof *layers);
+
+    // attention: [W_q, W_k, W_v, input, sqrt(d_model)].
+    model->attention = create_vector(5);
+    for(int i = 0; i < 3; i++)
+        add_node(model->attention, create_val(init_weights(d_model, d_model), TYPE_WEIGHT));
+
+    // Il modello conserva il proprio handle dell'input.
+    af_array input_retenuto = NULL;
+    af_retain_array(&input_retenuto, input);
+    add_node(model->attention, create_val(input_retenuto, TYPE_INPUT));
+
+    af_array scala = NULL;
+    dim_t dimensione = 1;
+    af_constant(&scala, sqrt((double)d_model), 1, &dimensione, f64);
+    add_node(model->attention, create_val(scala, TYPE_VAL));
+
+    // layers: [d_model, layer nascosti..., d_model].
+    layers[0] = (int)d_model;
+    for(int i = 0; i < n_hidden; i++) layers[i + 1] = hidden_layers[i];
+    layers[n_hidden + 1] = (int)d_model;
+
+
+    // init_graph legge la dimensione iniziale in layers[-1]; 
+    model->mlp = init_graph(&layers[1], n_hidden + 1, NULL);
+    free(layers);
+    return model;
+}
+
+node* forward_transformer(transformer* model){
+    _clear_transformer(model);
+    node* input = get_index(model->attention, 3);
+
+    node* q = add_op(input, get_index(model->attention, 0), NULL, OP_MATMUL);
+    node* k = add_op(input, get_index(model->attention, 1), NULL, OP_MATMUL);
+    node* v = add_op(input, get_index(model->attention, 2), NULL, OP_MATMUL);
+    node* k_trasposta = add_op(k, NULL, NULL, OP_TRANSPOSE);
+
+    node* punteggi = add_op(q, k_trasposta, NULL, OP_MATMUL);
+    node* scalati = add_op(punteggi, get_index(model->attention, 4), NULL, OP_DIV);
+    node* probabilita = add_op(scalati, NULL, NULL, OP_SOFTMAX);
+    node* attenzione = add_op(probabilita, v, NULL, OP_MATMUL);
+
+    node* input_mlp = find_by_type(model->mlp, TYPE_INPUT);
+    if(input_mlp->valore != NULL) af_release_array(input_mlp->valore);
+    af_retain_array(&input_mlp->valore, attenzione->valore);
+    node* output = forward_mlp(model->mlp, RELU, RELU);
+
+    // Collega i grafi del mlp e del transformer per la backporp dopo la pulizia eseguita da forward_mlp.
+    add_child(attenzione, input_mlp);
+
+    return output;
+}
+
+void train_transformer(loss_fun loss, af_array target, transformer* model){
+
+    op op = 0;
+    if(loss == CROSS_ENTROPY) op = OP_CROSS_ENTROPY;
+
+    node* output = forward_transformer(model);
+
+    // Il forward termina con ReLU; la cross entropy usa probabilita'.
+    node* probabilita = add_op(output, NULL, NULL, OP_SOFTMAX);
+    node* node_loss = add_op(probabilita, NULL, target, op);
+
+    node* nodi[] = {node_loss};
+    vector leafs = {.nodes = nodi, .size = 1, .length = 1};
+
+    backwards(&leafs, target);
+    _update_weights_transformer(model->mlp);
+    _update_weights_transformer(model->attention);
+}
+
+void _update_weights_transformer(vector* graph){
+    for(int i = 0; i < graph->length; i++){
+        node* current = graph->nodes[i];
+        if(current->tipo == TYPE_WEIGHT || current->tipo == TYPE_BIAS){
+            sgd(&current->valore, current->gradiente_input_1, 0.01);
+        }
+    }
+}
+
+/*
+################################################################
+# RILASCIO DELLA MEMORIA DEL TRANSFORMER                       #
+################################################################
+*/
+
+void free_transformer(transformer* model){
+    _clear_transformer(model);
+    _free_mlp(model->mlp);
+    _free_mlp(model->attention);
+    free(model);
+}
