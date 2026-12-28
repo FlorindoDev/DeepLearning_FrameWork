@@ -20,6 +20,10 @@ node* forward_transformer(transformer* model);
 // Esegue forward, cross entropy, backward e aggiornamento dei pesi di attenzione e MLP.
 void train_transformer(loss_fun loss, af_array target, transformer* model);
 
+// Ripete il training sulle sequenze e ripristina l'input iniziale del modello.
+void train_loop_transformer(loss_fun loss, const af_array inputs[], const af_array targets[],
+                            int n_sequences, transformer* model, int epochs);
+
 // Libera il grafo collegato e l'intero modello, compreso il suo handle dell'input.
 void free_transformer(transformer* model);
 

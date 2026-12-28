@@ -4,7 +4,7 @@
 #include "../models/MLP/MLP.h"
 
 #define TEST_TOLERANCE 1e-6
-#define TEST_TOTAL 15
+#define TEST_TOTAL 17
 
 void test_category(const char* name);
 void test_micro(const char* detail);
@@ -23,5 +23,7 @@ void test_nested_division_graph(void);
 void test_batches(void);
 void test_transformer(void);
 void test_transformer_graph(void);
+void test_transformer_loop(void);
+void test_transformer_majority(void);
 
 #endif

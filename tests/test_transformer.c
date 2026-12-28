@@ -1,5 +1,7 @@
 #include "test_common.h"
 #include "../models/Transformer/Transformer.h"
+#include "../data/contains_b.h"
+#include "../data/majority_ab.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -10,14 +12,10 @@ static void set_matrix(node* nodo, const double* values, dim_t rows, dim_t cols)
 
 static double transformer_loss(transformer* model, af_array target){
     node* output = forward_transformer(model);
-    af_array retained = NULL;
-    test_assert(af_retain_array(&retained, output->valore) == AF_SUCCESS, "input softmax Transformer");
-    af_array probabilities = softmax(retained, 1);
-    af_array loss = cross_entropy(probabilities, target);
+    af_array loss = cross_entropy(output->valore, target);
     double value = 0;
     test_assert(af_get_scalar(&value, loss) == AF_SUCCESS, "loss Transformer");
     af_release_array(loss);
-    af_release_array(probabilities);
     return value;
 }
 
@@ -39,7 +37,7 @@ void test_transformer_graph(void){
     const double bias[] = {0.2, 0.1};
     const double labels[] = {1, 0, 0, 1};
     double q[4] = {0}, k[4] = {0}, v[4] = {0};
-    double scores[4] = {0}, probabilities[4], attention[4] = {0}, expected[4] = {0};
+    double scores[4] = {0}, probabilities[4], attention[4] = {0}, logits[4] = {0}, expected[4];
     af_array input = test_array(x, 2, 2), target = test_array(labels, 2, 2);
     transformer* model = init_transformer_graph(input, NULL, 0);
     set_matrix(get_index(model->attention, 0), wq, 2, 2);
@@ -49,7 +47,7 @@ void test_transformer_graph(void){
     set_matrix(get_index(model->mlp, 1), bias, 1, 2);
 
     node* output = forward_transformer(model);
-    test_assert(output->operazione == OP_RELU, "uscita ReLU Transformer");
+    test_assert(output->operazione == OP_SOFTMAX, "uscita softmax Transformer");
     node* sum = parent_with_op(output, 0, OP_SUM);
     node* mlp_product = parent_with_op(sum, 0, OP_MATMUL);
     node* input_mlp = parent_with_op(mlp_product, 0, OP_NULL);
@@ -91,9 +89,13 @@ void test_transformer_graph(void){
         attention[row + 2*col] += probabilities[row + 2*j] * v[j + 2*col];
     for(int col = 0; col < 2; col++) for(int row = 0; row < 2; row++){
         int i = row + 2*col;
-        expected[i] = bias[col];
-        for(int j = 0; j < 2; j++) expected[i] += attention[row + 2*j] * wm[j + 2*col];
-        if(expected[i] < 0) expected[i] = 0;
+        logits[i] = bias[col];
+        for(int j = 0; j < 2; j++) logits[i] += attention[row + 2*j] * wm[j + 2*col];
+    }
+    for(int row = 0; row < 2; row++){
+        double p0 = exp(logits[row]), p1 = exp(logits[row + 2]);
+        expected[row] = p0 / (p0 + p1);
+        expected[row + 2] = p1 / (p0 + p1);
     }
     test_array_close(q_node->valore, q, 2, 2, "forward Transformer: Q");
     test_array_close(k_node->valore, k, 2, 2, "forward Transformer: K");
@@ -103,11 +105,8 @@ void test_transformer_graph(void){
     test_array_close(attention_node->valore, attention, 2, 2, "forward Transformer: attenzione");
     test_array_close(output->valore, expected, 2, 2, "forward Transformer: uscita MLP");
 
-    double e0 = exp(expected[0]), e1 = exp(expected[2]);
-    double e2 = exp(expected[1]), e3 = exp(expected[3]);
-    double expected_loss = -(log(e0 / (e0 + e1)) + log(e3 / (e2 + e3))) / 2;
-    node* output_probabilities = add_op(output, NULL, NULL, OP_SOFTMAX);
-    node* loss = add_op(output_probabilities, NULL, target, OP_CROSS_ENTROPY);
+    double expected_loss = -(log(expected[0]) + log(expected[3])) / 2;
+    node* loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);
     test_array_close(loss->valore, &expected_loss, 1, 1, "forward Transformer: loss");
     free_transformer(model);
     af_release_array(input);
@@ -136,8 +135,7 @@ static void check_hidden_layer(void){
     for(int i = 0; i < 4; i++) set_matrix(params[i], values[i], rows[i], cols[i]);
 
     node* output = forward_transformer(model);
-    node* probabilities = add_op(output, NULL, NULL, OP_SOFTMAX);
-    node* loss = add_op(probabilities, NULL, target, OP_CROSS_ENTROPY);
+    node* loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);
     node* nodes[] = {loss};
     vector leafs = {.nodes = nodes, .size = 1, .length = 1};
     backwards(&leafs, target);
@@ -205,8 +203,7 @@ void test_transformer(void){
     test_assert(input_mlp->fathers != NULL && input_mlp->fathers->length == 1,
                 "collegamento tra attenzione e input MLP");
     test_micro("Output dell'attenzione collegato all'input della MLP");
-    node* probabilities = add_op(output, NULL, NULL, OP_SOFTMAX);
-    node* loss = add_op(probabilities, NULL, target, OP_CROSS_ENTROPY);
+    node* loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);
     node* loss_nodes[] = {loss};
     vector leafs = {.nodes = loss_nodes, .size = 1, .length = 1};
     backwards(&leafs, target);
@@ -254,4 +251,140 @@ void test_transformer(void){
     af_release_array(target);
     check_hidden_layer();
     test_pass("Backward completo e SGD su attenzione e MLP.");
+}
+
+static void set_transformer_input(transformer* model, af_array value){
+    node* input = get_index(model->attention, 3);
+    af_array retained = NULL;
+    test_assert(af_retain_array(&retained, value) == AF_SUCCESS, "input sequenza Transformer");
+    af_release_array(input->valore);
+    input->valore = retained;
+}
+
+void test_transformer_loop(void){
+    test_begin("Transformer: training sulle sequenze A e B");
+    contains_b_data data;
+    test_assert(contains_b_init(&data), "creazione sequenze A e B");
+    const double input_values[][4] = {{1,1,0,0}, {1,0,0,1}, {0,1,1,0}, {0,0,1,1}};
+    const double target_values[][4] = {{1,1,0,0}, {0,0,1,1}};
+    for(int i = 0; i < CONTAINS_B_SEQUENCES; i++){
+        test_array_close(data.inputs[i], input_values[i], 2, 2, "sequenza A/B");
+        test_array_close(data.targets[i], target_values[i != 0], 2, 2, "target presenza B");
+    }
+
+    int hidden[] = {4};
+    af_set_seed(42);
+    transformer* loop = init_transformer_graph(data.inputs[0], hidden, 1);
+    af_set_seed(42);
+    transformer* manual = init_transformer_graph(data.inputs[0], hidden, 1);
+    double before[4];
+    test_assert(af_get_data_ptr(before, get_index(loop->attention, 0)->valore) == AF_SUCCESS, "peso iniziale");
+    train_loop_transformer(CROSS_ENTROPY, data.inputs, data.targets, CONTAINS_B_SEQUENCES, loop, 0);
+    test_array_close(get_index(loop->attention, 0)->valore, before, 2, 2, "zero epoche: pesi invariati");
+
+    train_loop_transformer(CROSS_ENTROPY, data.inputs, data.targets, CONTAINS_B_SEQUENCES, loop, 2);
+    for(int epoch = 0; epoch < 2; epoch++) for(int i = 0; i < CONTAINS_B_SEQUENCES; i++){
+        set_transformer_input(manual, data.inputs[i]);
+        train_transformer(CROSS_ENTROPY, data.targets[i], manual);
+    }
+    for(int i = 0; i < 3; i++){
+        double expected[4];
+        test_assert(af_get_data_ptr(expected, get_index(manual->attention, i)->valore) == AF_SUCCESS, "peso attenzione manuale");
+        test_array_close(get_index(loop->attention, i)->valore, expected, 2, 2, "loop: peso attenzione");
+    }
+    for(int i = 0; i < 4; i++){
+        node* expected_node = get_index(manual->mlp, i);
+        dim_t rows, cols, dim2, dim3;
+        double expected[8];
+        test_assert(af_get_dims(&rows, &cols, &dim2, &dim3, expected_node->valore) == AF_SUCCESS &&
+                    rows * cols <= 8 && dim2 == 1 && dim3 == 1, "forma parametro MLP");
+        test_assert(af_get_data_ptr(expected, expected_node->valore) == AF_SUCCESS, "parametro MLP manuale");
+        test_array_close(get_index(loop->mlp, i)->valore, expected, rows, cols, "loop: parametro MLP");
+    }
+    node* restored = get_index(loop->attention, 3);
+    test_array_close(restored->valore, input_values[0], 2, 2, "loop: input originale ripristinato");
+    test_assert(restored->childs == NULL, "loop: grafo temporaneo liberato");
+    test_micro("Due epoche corrispondono al training manuale");
+
+    train_loop_transformer(CROSS_ENTROPY, data.inputs, data.targets, CONTAINS_B_SEQUENCES, loop, 998);
+    for(int i = 0; i < CONTAINS_B_SEQUENCES; i++){
+        set_transformer_input(loop, data.inputs[i]);
+        node* output = forward_transformer(loop);
+        double scores[4];
+        test_assert(af_get_data_ptr(scores, output->valore) == AF_SUCCESS, "predizione sequenza");
+        test_assert((scores[2] > scores[0]) == (i != 0) &&
+                    (scores[3] > scores[1]) == (i != 0), "classificazione sequenza A/B");
+    }
+    test_micro("Le quattro sequenze sono classificate correttamente dopo 1000 epoche");
+    free_transformer(loop);
+    free_transformer(manual);
+    contains_b_free(&data);
+    test_pass("Dataset, ciclo di training, ripristino dell'input e predizioni verificati.");
+}
+
+void test_transformer_majority(void){
+    test_begin("Transformer: maggioranza su sequenze di cinque token");
+    majority_data data;
+    test_assert(majority_ab_init(&data), "creazione dataset maggioranza");
+    test_assert(data.train.count == MAJORITY_TRAIN_SEQUENCES &&
+                data.test.count == MAJORITY_TEST_SEQUENCES, "dimensioni train e test");
+    int seen[1 << MAJORITY_TOKENS] = {0};
+    majority_split* splits[] = {&data.train, &data.test};
+    for(int s = 0; s < 2; s++){
+        int positive = 0;
+        for(int i = 0; i < splits[s]->count; i++){
+            int mask = splits[s]->masks[i], count_b = 0;
+            dim_t d0, d1, d2, d3;
+            double input[MAJORITY_TOKENS * 2], target[MAJORITY_TOKENS * 2];
+            test_assert(mask >= 0 && mask < (1 << MAJORITY_TOKENS) && !seen[mask],
+                        "sequenze distinte tra train e test");
+            seen[mask] = 1;
+            for(int t = 0; t < MAJORITY_TOKENS; t++) count_b += (mask >> t) & 1;
+            int majority_b = count_b > MAJORITY_TOKENS / 2;
+            positive += majority_b;
+            test_assert(af_get_dims(&d0, &d1, &d2, &d3, splits[s]->inputs[i]) == AF_SUCCESS &&
+                        d0 == MAJORITY_TOKENS && d1 == 2 && d2 == 1 && d3 == 1, "forma input maggioranza");
+            test_assert(af_get_dims(&d0, &d1, &d2, &d3, splits[s]->targets[i]) == AF_SUCCESS &&
+                        d0 == MAJORITY_TOKENS && d1 == 2 && d2 == 1 && d3 == 1, "forma target maggioranza");
+            test_assert(af_get_data_ptr(input, splits[s]->inputs[i]) == AF_SUCCESS &&
+                        af_get_data_ptr(target, splits[s]->targets[i]) == AF_SUCCESS, "lettura sequenza maggioranza");
+            for(int t = 0; t < MAJORITY_TOKENS; t++){
+                int b = (mask >> t) & 1;
+                test_assert(input[t] == 1 - b && input[t + MAJORITY_TOKENS] == b &&
+                            target[t] == 1 - majority_b && target[t + MAJORITY_TOKENS] == majority_b,
+                            "codifica di token e maggioranza");
+            }
+        }
+        test_assert(positive * 2 == splits[s]->count, "classi bilanciate");
+    }
+    test_micro("32 sequenze distinte, train/test separati e classi bilanciate");
+
+    int hidden[] = {4};
+    af_set_seed(42);
+    transformer* model = init_transformer_graph(data.train.inputs[0], hidden, 1);
+    train_loop_transformer(CROSS_ENTROPY, data.train.inputs, data.train.targets,
+                           data.train.count, model, 1000);
+    int correct = 0, baseline = 0;
+    for(int i = 0; i < data.test.count; i++){
+        int mask = data.test.masks[i], count_b = 0;
+        for(int t = 0; t < MAJORITY_TOKENS; t++) count_b += (mask >> t) & 1;
+        int majority_b = count_b > MAJORITY_TOKENS / 2;
+        set_transformer_input(model, data.test.inputs[i]);
+        node* output = forward_transformer(model);
+        dim_t d0, d1, d2, d3;
+        double values[MAJORITY_TOKENS * 2];
+        test_assert(af_get_dims(&d0, &d1, &d2, &d3, output->valore) == AF_SUCCESS &&
+                    d0 == MAJORITY_TOKENS && d1 == 2 && d2 == 1 && d3 == 1, "forma output maggioranza");
+        test_assert(af_get_data_ptr(values, output->valore) == AF_SUCCESS, "predizione maggioranza");
+        for(int t = 0; t < MAJORITY_TOKENS; t++){
+            correct += (values[t + MAJORITY_TOKENS] > values[t]) == majority_b;
+            baseline += ((mask >> t) & 1) == majority_b;
+        }
+    }
+    test_assert(baseline == 24, "baseline senza contesto sul test");
+    test_assert(correct == data.test.count * MAJORITY_TOKENS, "maggioranza sul test non visto");
+    test_micro("Test non visto: 40/40 token; baseline sul singolo token: 24/40");
+    free_transformer(model);
+    majority_ab_free(&data);
+    test_pass("Dataset e riconoscimento della maggioranza verificati.");
 }

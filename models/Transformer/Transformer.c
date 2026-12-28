@@ -79,7 +79,7 @@ node* forward_transformer(transformer* model){
     node* input_mlp = find_by_type(model->mlp, TYPE_INPUT);
     if(input_mlp->valore != NULL) af_release_array(input_mlp->valore);
     af_retain_array(&input_mlp->valore, attenzione->valore);
-    node* output = forward_mlp(model->mlp, RELU, RELU);
+    node* output = forward_mlp(model->mlp, RELU, SOFTMAX);
 
     // Collega i grafi del mlp e del transformer per la backporp dopo la pulizia eseguita da forward_mlp.
     add_child(attenzione, input_mlp);
@@ -94,9 +94,7 @@ void train_transformer(loss_fun loss, af_array target, transformer* model){
 
     node* output = forward_transformer(model);
 
-    // Il forward termina con ReLU; la cross entropy usa probabilita'.
-    node* probabilita = add_op(output, NULL, NULL, OP_SOFTMAX);
-    node* node_loss = add_op(probabilita, NULL, target, op);
+    node* node_loss = add_op(output, NULL, target, op);
 
     node* nodi[] = {node_loss};
     vector leafs = {.nodes = nodi, .size = 1, .length = 1};
@@ -104,6 +102,27 @@ void train_transformer(loss_fun loss, af_array target, transformer* model){
     backwards(&leafs, target);
     _update_weights_transformer(model->mlp);
     _update_weights_transformer(model->attention);
+}
+
+void train_loop_transformer(loss_fun loss, const af_array inputs[], const af_array targets[],int n_sequences, transformer* model, int epochs){
+  
+    node* input = get_index(model->attention, 3);
+    
+    af_array originale = NULL;
+    af_retain_array(&originale, input->valore);
+
+    for(int epoch = 0; epoch < epochs; epoch++){
+        for(int i = 0; i < n_sequences; i++){
+            af_array prossimo = NULL;
+            af_retain_array(&prossimo, inputs[i]);
+            af_release_array(input->valore);
+            input->valore = prossimo;
+            train_transformer(loss, targets[i], model);
+        }
+    }
+    _clear_transformer(model);
+    af_release_array(input->valore);
+    input->valore = originale;
 }
 
 void _update_weights_transformer(vector* graph){

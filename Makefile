@@ -34,6 +34,8 @@ LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c \
               models/MLP/MLP.c models/Transformer/Transformer.c optimizers/optimizer.c
 
 LIB_HEADERS = $(wildcard container/*.h autograd/*.h activation_functions/*.h loss/*.h models/MLP/*.h models/Transformer/*.h optimizers/*.h) general.h
+DATA_SOURCES = data/mnist_loader.c data/contains_b.c data/majority_ab.c
+DATA_HEADERS = $(wildcard data/*.h)
 
 TEST_SOURCES = tests/test_runner.c tests/test_common.c tests/graph_fixture.c \
                tests/test_operations.c tests/test_graph_classic.c \
@@ -47,11 +49,11 @@ all: build
 
 build: $(TARGET)
 
-$(TARGET): main.c data/mnist_loader.c data/mnist_loader.h $(LIB_SOURCES) $(LIB_HEADERS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) main.c data/mnist_loader.c $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
+$(TARGET): main.c $(DATA_SOURCES) $(DATA_HEADERS) $(LIB_SOURCES) $(LIB_HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) main.c $(DATA_SOURCES) $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
 
-$(TEST_TARGET): $(TEST_SOURCES) $(TEST_HEADERS) $(LIB_SOURCES) $(LIB_HEADERS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(TEST_SOURCES) $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
+$(TEST_TARGET): $(TEST_SOURCES) $(TEST_HEADERS) data/contains_b.c data/contains_b.h data/majority_ab.c data/majority_ab.h $(LIB_SOURCES) $(LIB_HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(TEST_SOURCES) data/contains_b.c data/majority_ab.c $(LIB_SOURCES) $(LDFLAGS) -o $@ $(LDLIBS)
 
 test: $(TEST_TARGET)
 	$(TEST_COMMAND)

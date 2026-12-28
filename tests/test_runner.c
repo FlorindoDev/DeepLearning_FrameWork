@@ -18,6 +18,8 @@ int main(void){
     test_category("Transformer");
     test_transformer_graph();
     test_transformer();
+    test_transformer_loop();
+    test_transformer_majority();
     test_summary();
     return 0;
 }
