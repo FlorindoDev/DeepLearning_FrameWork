@@ -2,6 +2,7 @@
 
 ## Indice
 
+- [Introduzione](#introduzione)
 - [README dei moduli](#readme-dei-moduli)
 - [Setup ed esecuzione](#setup-ed-esecuzione)
   - [Windows](#windows)
@@ -25,6 +26,20 @@
 
 > [!NOTE]
 > I **test**, il **caricamento dei dati**, il **`main`**, il **Makefile** e gli **script** sono stati realizzati con l'aiuto dell'intelligenza artificiale. Il **resto del codice è stato scritto a mano**, con un utilizzo minimo dell'AI. Il progetto ha uno **scopo didattico**: approfondire la backpropagation tramite AutoGrad e la costruzione da zero di reti neurali.
+
+## Introduzione
+
+DeepLearning_FrameWork è un framework didattico in C nato per esplorare il funzionamento delle reti neurali, dalla costruzione del grafo computazionale al calcolo automatico dei gradienti e all'aggiornamento dei parametri. ArrayFire viene utilizzato per le operazioni sulle matrici.
+
+Il progetto comprende una **MLP** per classificare le cifre scritte a mano del dataset MNIST e una prima implementazione di **Transformer** con self-attention, applicata a un esempio che individua il simbolo prevalente nelle sequenze di A e B. Questi esempi permettono di osservare il training e valutare i risultati dei modelli.
+
+Esempio di training della **MLP su MNIST**:
+
+![Risultati del training e del test della MLP su MNIST](images/mlp-mnist-training.png)
+
+Esempio di training del **Transformer sulla maggioranza A/B**:
+
+![Risultati del Transformer sulle sequenze di A e B prima e dopo il training](images/transformer-maggioranza-ab.png)
 
 ## README dei moduli
 
