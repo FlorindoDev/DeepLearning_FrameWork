@@ -8,7 +8,7 @@
 
 // Scegli MODEL_MLP, MODEL_TRANSFORMER oppure MODEL_ENTRAMBI.
 typedef enum {MODEL_MLP, MODEL_TRANSFORMER, MODEL_ENTRAMBI} model_choice;
-#define MODEL_TO_RUN MODEL_MLP
+#define MODEL_TO_RUN MODEL_ENTRAMBI
 #define TRANSFORMER_EPOCHS 1000
 // Numero di input di training da mostrare con il relativo output a fine training.
 #define PRINT_FIRST_INPUTS 0
