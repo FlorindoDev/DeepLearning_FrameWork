@@ -1,6 +1,6 @@
 # AutoGrad: backpropagation
 
-Questo modulo calcola i gradienti della loss risalendo il grafo. La struttura dei nodi e dei collegamenti è descritta nel [README di container](../container/README.md).
+Questo modulo calcola i gradienti della loss risalendo il grafo. La struttura dei nodi e dei collegamenti è descritta nel [README di container](../container/README.md); per usare MLP e Transformer, consulta il [README dei modelli](../models/README.md).
 
 ## Indice
 
@@ -105,7 +105,7 @@ vector foglie = {.nodes = nodi, .size = 1, .length = 1};
 backwards(&foglie, target);
 ```
 
-Il vettore in questo esempio è locale e non possiede `nodo_loss`. `backwards` calcola i gradienti; `train` della MLP chiama poi SGD per aggiornare pesi e bias. Al successivo `forward`, la MLP libera le operazioni e i gradienti precedenti, conservando i parametri.
+Il vettore in questo esempio è locale e non possiede `nodo_loss`. `backwards` calcola i gradienti; `train_mlp` chiama poi SGD per aggiornare pesi e bias. Al successivo `forward_mlp`, la MLP libera le operazioni e i gradienti precedenti, conservando i parametri.
 
 ## Limiti attuali
 

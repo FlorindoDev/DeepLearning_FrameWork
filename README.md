@@ -17,7 +17,7 @@
 - [Modulo activation_functions](#modulo-activation_functions)
 - [Modulo loss](#modulo-loss)
 - [Modulo optimizers](#modulo-optimizers)
-- [Modulo models/MLP](#modulo-modelsmlp)
+- [Modulo models](#modulo-models)
 - [Modulo main: test e MNIST](#modulo-main-test-e-mnist)
 - [Modulo setup: Makefile e scripts](#modulo-setup-makefile-e-scripts)
 - [Memoria e limiti attuali](#memoria-e-limiti-attuali)
@@ -31,6 +31,7 @@
 | --- | --- |
 | [container](container/README.md) | Vettori, nodi, collegamenti e gestione della memoria |
 | [AutoGrad](autograd/README.md) | Ipotesi sulle matrici, backward e significato dei gradienti |
+| [Modelli](models/README.md) | Inizializzazione, forward e utilizzo di MLP e Transformer |
 | [Test](tests/README.md) | Grafi verificati, controlli numerici e comando per eseguire i test |
 
 ## Setup ed esecuzione
@@ -158,7 +159,7 @@ Il progetto è un framework didattico scritto in C. ArrayFire gestisce le matric
 | [activation_functions](activation_functions/activation_function.c) | ReLU, softmax e relative derivate |
 | [loss](loss/loss.c) | Cross entropy e derivata |
 | [optimizers](optimizers/optimizer.c) | Aggiornamento dei parametri con SGD |
-| [models/MLP](models/MLP/MLP.c) | Creazione, forward e training della rete |
+| [models](models/README.md) | MLP per classificazione e Transformer a una testa |
 | [main.c](main.c), [data/mnist_loader.c](data/mnist_loader.c) | Configurazione, caricamento e training MNIST |
 | [tests](tests/README.md) | Test delle operazioni, dei grafi e dei mini-batch |
 | [Makefile](Makefile), [scripts](scripts) | Compilazione e download di ArrayFire |
@@ -226,7 +227,7 @@ In generale, l'elemento di riga `r` e colonna `c` si trova nel buffer all'indice
 
 | Elemento | Uso |
 | --- | --- |
-| `activation_fun` | Seleziona l'attivazione nascosta; attualmente `RELU` |
+| `activation_fun` | Seleziona l'attivazione: `RELU` per i layer nascosti, `RELU` o `SOFTMAX` per l'uscita della MLP |
 | `loss_fun` | Seleziona la loss; attualmente `CROSS_ENTROPY` |
 | `stampa_matrice(matrice)` | Stampa una matrice ArrayFire senza rilasciarla |
 
@@ -308,67 +309,11 @@ Dopo il backward, una chiamata diretta ha questa forma:
 sgd(&parametro->valore, parametro->gradiente_input_1, 0.01);
 ```
 
-`sgd` sostituisce e rilascia il vecchio handle del parametro; il gradiente resta valido. `train` usa già SGD con learning rate fisso `0.01` su pesi e bias: una seconda chiamata a `sgd` farebbe un ulteriore aggiornamento.
+`sgd` sostituisce e rilascia il vecchio handle del parametro; il gradiente resta valido. `train_mlp` usa già SGD con learning rate fisso `0.01` su pesi e bias: una seconda chiamata a `sgd` farebbe un ulteriore aggiornamento.
 
-## Modulo models/MLP
+## Modulo models
 
-[MLP.c](models/MLP/MLP.c) costruisce una rete di livelli densi. Ogni livello calcola `input * peso + bias`; i livelli nascosti usano ReLU e l'uscita usa softmax.
-
-```mermaid
-flowchart LR
-    X["Input X"] --> D1["X × W1 + B1"]
-    D1 --> H["ReLU"]
-    H --> D2["H × W2 + B2"]
-    D2 --> P["Softmax: probabilità"]
-    P --> L["Cross entropy con il target"]
-```
-
-Il vettore del modello contiene `[peso, bias, ..., input]`. Le operazioni del forward sono nodi collegati a questi valori.
-
-| Funzione | Cosa fa |
-| --- | --- |
-| `init_graph` | Crea pesi, bias e nodo input |
-| `forward` | Pulisce le vecchie operazioni e restituisce il nodo softmax |
-| `train` | Esegue forward, loss, backward e aggiornamento SGD |
-| `train_loop` | Ripete `train` su ogni mini-batch, per il numero di epoche indicato |
-| `_clear_mlp` | Libera operazioni e gradienti, conservando parametri e input |
-| `_free_mlp` | Libera il modello e i suoi nodi |
-
-### Esempio: una rete 2 → 3 → 2
-
-L'esempio usa due feature in input, tre neuroni nel livello nascosto e due classi in uscita. `init_graph` legge la dimensione dell'input tramite `layers[-1]`: per questo bisogna passare `&dimensioni[1]`, non `dimensioni`.
-
-```c
-#include "models/MLP/MLP.h"
-
-void esempio_mlp(void){
-    int dimensioni[] = {2, 3, 2};
-    dim_t forma[] = {2, 2};  // Due esempi, due feature o classi
-    double dati_input[] = {0.2, 0.5, 0.8, 0.1};
-    double dati_target[] = {1.0, 0.0, 0.0, 1.0};
-    af_array input = NULL, target = NULL;
-
-    af_create_array(&input, dati_input, 2, forma, f64);
-    af_create_array(&target, dati_target, 2, forma, f64);
-
-    vector* modello = init_graph(&dimensioni[1], 2, input);
-    node* output = forward(modello, RELU);
-    stampa_matrice(output->valore);  // Probabilità prima del training
-
-    train_loop(CROSS_ENTROPY, target, modello, RELU, 10, 1);
-    // Il training ha aggiornato pesi e bias; un nuovo forward usa i nuovi valori.
-    output = forward(modello, RELU);
-    stampa_matrice(output->valore);
-
-    _free_mlp(modello);
-    af_release_array(input);
-    af_release_array(target);
-}
-```
-
-`train_loop` divide per righe l'input presente nel modello e il target: l'ultimo argomento è il numero massimo di esempi per batch. L'ultimo batch può essere più piccolo. Gli esempi sono percorsi nello stesso ordine a ogni epoca. Alla fine viene ripristinato l'input completo e vengono liberate le operazioni e i gradienti dell'ultimo batch.
-
-`init_graph` conserva un proprio handle dell'input; il chiamante resta responsabile dei propri handle `input` e `target`. Un nodo `output` appartiene al grafo e non va usato dopo il successivo `forward`, `train`, `train_loop` con almeno un'epoca o `_free_mlp`, che libera le vecchie operazioni.
+Il modulo [models](models/README.md) contiene una MLP per classificazione e un'implementazione iniziale di Transformer, entrambe con forward e training. Il README dedicato descrive le funzioni, le dimensioni, la gestione della memoria, gli esempi d'uso e i limiti attuali.
 
 ## Modulo main: test e MNIST
 
@@ -405,8 +350,8 @@ Su Linux il collegamento usa il backend CPU di ArrayFire e `-lm`. I download son
 ## Memoria e limiti attuali
 
 - Un `vector` contiene puntatori: liberare il vettore non libera automaticamente i nodi. `resize_vector` e `join_vectors` restituiscono nuovi contenitori e liberano quelli originali.
-- `forward` e `train` eliminano le operazioni precedenti. Per conservare una matrice oltre quella pulizia, bisogna mantenere un handle indipendente con `af_retain_array` o `af_copy_array` e rilasciarlo quando non serve più.
+- `forward_mlp` e `train_mlp` eliminano le operazioni precedenti. Per conservare una matrice oltre quella pulizia, bisogna mantenere un handle indipendente con `af_retain_array` o `af_copy_array` e rilasciarlo quando non serve più.
 - Il backward segue la struttura della MLP, con input a sinistra e peso o bias a destra. Il comportamento per grafi arbitrari con rami condivisi non è ancora garantito.
 - Il training MNIST carica input e target completi in memoria; i mini-batch sono ricavati da queste matrici.
 
-Per i dettagli consulta i README di [container](container/README.md) e [AutoGrad](autograd/README.md).
+Per i dettagli consulta i README di [container](container/README.md), [AutoGrad](autograd/README.md) e [models](models/README.md).

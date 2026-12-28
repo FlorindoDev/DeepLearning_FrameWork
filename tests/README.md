@@ -2,6 +2,8 @@
 
 Questi test controllano le operazioni, i grafi e il training a mini-batch. Non richiedono il dataset MNIST: usano matrici piccole con valori noti.
 
+Per inizializzare e usare MLP e Transformer, consulta il [README dei modelli](../models/README.md).
+
 ## Indice
 
 - [Come eseguire i test](#come-eseguire-i-test)
@@ -9,6 +11,7 @@ Questi test controllano le operazioni, i grafi e il training a mini-batch. Non r
 - [Grafo 2: rami condivisi](#grafo-2-rami-condivisi)
 - [Grafi 3 e 4: divisione e trasposta](#grafi-3-e-4-divisione-e-trasposta)
 - [Grafo 5: prodotto al denominatore](#grafo-5-prodotto-al-denominatore)
+- [Grafo 6: Transformer](#grafo-6-transformer)
 - [Cosa viene controllato](#cosa-viene-controllato)
 - [File dei test](#file-dei-test)
 
@@ -109,6 +112,39 @@ flowchart LR
     M -->|"secondo padre"| D
 ```
 
+## Grafo 6: Transformer
+
+Il grafo usa due token, due feature e pesi fissati. La MLP illustrata non ha layer nascosti; durante il training si aggiungono softmax e cross entropy dopo il suo output. Le frecce indicano i nodi collegati nel grafo:
+
+```mermaid
+flowchart LR
+    X["X: input"] --> Q["Q = X × Wq"]
+    WQ["Wq"] --> Q
+    X --> K["K = X × Wk"]
+    WK["Wk"] --> K
+    X --> V["V = X × Wv"]
+    WV["Wv"] --> V
+    K --> KT["Kᵀ"]
+    Q --> S["Q × Kᵀ"]
+    KT --> S
+    S --> D["÷ sqrt(d_model)"]
+    SC["sqrt(d_model)"] --> D
+    D --> P["softmax"]
+    P --> A["attenzione = P × V"]
+    V --> A
+    A --> I["input MLP"]
+    I --> M["input MLP × peso"]
+    WM["peso MLP"] --> M
+    M --> B["+ bias"]
+    BM["bias MLP"] --> B
+    B --> R["ReLU: output"]
+    R --> PS["softmax"]
+    PS --> L["cross entropy"]
+    T["target"] -. "argomento della loss" .-> L
+```
+
+Il test confronta struttura e valori intermedi con calcoli indipendenti in C. Un secondo test confronta i gradienti con differenze finite e verifica gli aggiornamenti SGD; controlla anche una MLP con un layer nascosto.
+
 ## Cosa viene controllato
 
 | Controllo | Come viene verificato |
@@ -118,12 +154,15 @@ flowchart LR
 | Gradienti dei grafi | Ogni elemento dei gradienti di input, pesi e bias confrontato con una differenza finita centrata |
 | Divisione e trasposta | Forward, gradienti locali e gradienti degli ingressi confrontati con differenze finite, per entrambi gli ordini dei padri |
 | Operazioni annidate | Divisione per un prodotto e gradienti di tutti e tre gli ingressi confrontati con differenze finite |
+| Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD e due passi consecutivi |
 | Funzioni singole | ReLU e derivata, softmax e Jacobiana, cross entropy e derivata, aggiornamento SGD |
-| Mini-batch | Confronto con chiamate manuali a `train`, batch finale parziale, batch più grande del dataset e zero epoche |
+| Mini-batch | Confronto con chiamate manuali a `train_mlp`, batch finale parziale, batch più grande del dataset e zero epoche |
 
 Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza assoluta è `2e-6` per i grafi MLP e `1e-6` per divisione e trasposta. Nei grafi MLP il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
 
 I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili o la gestione di ogni errore di ArrayFire.
+
+Il test del Transformer usa due token e due feature con valori fissati. Nel caso senza layer nascosti confronta i gradienti di input, `W_q`, `W_k`, `W_v`, peso e bias della MLP con differenze finite, verifica gli aggiornamenti SGD e che due passi riducano la loss. Un secondo caso verifica gradienti e aggiornamenti della MLP con un layer nascosto.
 
 ## File dei test
 
@@ -136,3 +175,4 @@ I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili 
 | `test_graph_shared.c` | Grafi con rami condivisi, divisione, trasposta e prodotto annidato |
 | `test_operations.c` | Attivazioni, loss, loro derivate e SGD |
 | `test_batches.c` | Training a mini-batch |
+| `test_transformer.c` | Grafo, forward, backward e aggiornamento dei pesi del Transformer |

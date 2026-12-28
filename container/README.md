@@ -72,6 +72,6 @@ Nella MLP le operazioni binarie sono create con l'ingresso come primo padre e il
 - `add_child(padre, figlio)` aggiorna entrambi i collegamenti e crea o ingrandisce i vettori necessari.
 - `add_op(sinistro, destro, target, operazione)` calcola subito il valore e crea il nodo operazione. Per le operazioni a un ingresso, `destro` è `NULL`; il target è usato dalla cross entropy.
 - I vettori dei collegamenti contengono puntatori e non possiedono automaticamente i nodi collegati. Ogni nodo e i suoi array ArrayFire vanno liberati una sola volta.
-- La MLP conserva nel proprio vettore pesi, bias e input. `_clear_mlp` libera le operazioni e i gradienti creati nel passo precedente; `_free_mlp` libera anche i nodi del modello.
+- Per l'uso dei vettori nei modelli e la loro liberazione, consulta il [README dei modelli](../models/README.md).
 
 `find_leaf` è ancora dichiarata in `graph.h`, ma al momento non ha un'implementazione in `graph.c`; la MLP passa direttamente il nodo loss a `backwards`.
