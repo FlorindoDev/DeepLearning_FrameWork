@@ -8,7 +8,7 @@
 // Scegli MODEL_MLP, MODEL_TRANSFORMER oppure MODEL_ENTRAMBI.
 typedef enum {MODEL_MLP, MODEL_TRANSFORMER, MODEL_ENTRAMBI} model_choice;
 #define MODEL_TO_RUN  MODEL_ENTRAMBI
-#define TRANSFORMER_EPOCHS 10
+#define TRANSFORMER_EPOCHS 5
 // Numero di input di training da mostrare con il relativo output a fine training.
 #define PRINT_FIRST_INPUTS 0
 // Layer nascosti della MLP nel Transformer; per esempio {8, 4}.
@@ -171,7 +171,7 @@ static int run_mlp(int argc, char** argv){
 }
 
 enum { PATCHES = 16, PATCH_SIDE = 7, PATCH_FEATURES = PATCH_SIDE * PATCH_SIDE + 1 };
-typedef enum { LEARNED, UNIFORM, LOCAL } attention_mode;
+typedef enum { LEARNED, UNIFORM } attention_mode;
 
 // I 49 pixel della patch e la sua posizione nella griglia 4 x 4.
 static af_array patch_input(const mnist_data* data, int index){
@@ -242,11 +242,11 @@ static int run_transformer(int epochs, int train_limit, int test_limit){
         for(int patch = 0; patch < PATCHES; patch++) target[digit * PATCHES + patch] = 1;
         ok = af_create_array(&targets[digit], target, 2, shape, f64) == AF_SUCCESS;
     }
-    const char* names[] = {"Attenzione appresa", "Attenzione uniforme", "Patch indipendenti"};
-    for(attention_mode mode = LEARNED; ok && mode <= LOCAL; mode++){
+    const char* names[] = {"Attenzione appresa", "Attenzione uniforme"};
+    for(attention_mode mode = LEARNED; ok && mode <= UNIFORM; mode++){
         af_array initial = patch_input(&train, 0);
         if(!initial){ ok = 0; break; }
-        af_set_seed(42);
+        af_set_seed(16);
         transformer* model = init_transformer_graph(initial, TRANSFORMER_HIDDEN_LAYERS,
             sizeof TRANSFORMER_HIDDEN_LAYERS / sizeof TRANSFORMER_HIDDEN_LAYERS[0], MNIST_CLASSES);
         af_release_array(initial);
@@ -257,11 +257,9 @@ static int run_transformer(int epochs, int train_limit, int test_limit){
                 af_array input = patch_input(&train, i);
                 if(!input){ ok = 0; break; }
                 replace_value(model->attention->nodes[3], input);
-                if(mode == LOCAL) ok = zero_projection(model, 2);
-                if(ok) train_transformer(CROSS_ENTROPY, targets[train.labels[i]], model);
+                train_transformer(CROSS_ENTROPY, targets[train.labels[i]], model);
             }
         }
-        if(ok && mode == LOCAL) ok = zero_projection(model, 2);
         if(ok) ok = evaluate_patches(model, &test, names[mode]);
         if(ok && mode == LEARNED)
             ok = zero_projection(model, 2) && evaluate_patches(model, &test, "Modello appreso con attenzione spenta");
