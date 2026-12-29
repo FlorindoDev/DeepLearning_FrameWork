@@ -297,7 +297,7 @@ Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più es
 
 L’esperimento misura quanto lo scambio di informazioni tra patch aiuti a riconoscere una cifra e se imparare un peso diverso per ogni patch migliori il risultato rispetto a una media uniforme. Per verificare invece i calcoli del forward e i gradienti del backward, esegui `make test` e consulta i [grafi 6 e 8](tests/README.md#grafo-6-transformer).
 
-Ogni immagine viene divisa in 16 patch da 7 × 7 pixel. Ogni patch ha 50 feature. Le prime 49 sono i pixel della patch, la cinquantesima è la posizione della patch in ordine di lettura divisa per 15. Una proiezione finale porta le 50 feature a 10 classi. Il Transformer restituisce dieci probabilità per patch. Il training usa la cifra dell’immagine come target per ciascuna patch. Al test vince la cifra con la probabilità media più alta sulle 16 patch. L’accuratezza conta una predizione per immagine.
+Ogni immagine viene divisa in 16 patch da 7 × 7 pixel. Ogni patch ha 50 feature. Le prime 49 sono i pixel della patch, la cinquantesima è la posizione della patch in ordine di lettura divisa per 15. Una proiezione finale porta le 50 feature a 10 classi. Il Transformer restituisce dieci probabilità per patch. Il training usa la cifra dell’immagine come target per ciascuna patch. Al test vince la cifra con la probabilità media più alta sulle 16 patch.
 
 Il programma allena due modelli con lo stesso seed iniziale (16), le stesse immagini nello stesso ordine e la stessa MLP interna. Valuta tre condizioni sullo stesso insieme di test.
 
@@ -392,7 +392,6 @@ Per la durata dei risultati e la liberazione dei nodi, consulta le sezioni sulla
 ### Modelli e dati
 
 - Il Transformer usa una sola testa di self-attention e non implementa maschere o multi-head attention. Usa RMSNorm senza sottrazione della media.
-- Nell'implementazione attuale, `d_model` è sia il numero di feature per token in ingresso sia il numero di valori in uscita per token. Nell'esempio di classificazione, ogni valore in uscita corrisponde a una classe, quindi anche il numero di classi deve coincidere con `d_model`. Le due somme residuali richiedono matrici compatibili con `[token, d_model]`.
 - I cicli di training percorrono gli esempi e le sequenze nello stesso ordine a ogni epoca. Il programma MNIST carica l'intero input e il target in memoria.
 
 ### Copertura dei test
