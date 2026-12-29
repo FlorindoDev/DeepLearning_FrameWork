@@ -9,13 +9,15 @@
 
 // I nodi iniziali di entrambi i grafi vanno conservati durante la pulizia.
 static void _clear_transformer(transformer* model){
-    vector* nodi = create_vector(model->attention->length + model->mlp->length + model->layer_norm->length);
+    vector* nodi = create_vector(model->attention->length + model->mlp->length + model->layer_norm->length + model->output_projection->length);
     for(int i = 0; i < model->attention->length; i++)
         add_node(nodi, get_index(model->attention, i));
     for(int i = 0; i < model->mlp->length; i++)
         add_node(nodi, get_index(model->mlp, i));
     for(int i = 0; i < model->layer_norm->length; i++)
         add_node(nodi, get_index(model->layer_norm, i));
+    for(int i = 0; i < model->output_projection->length; i++)
+        add_node(nodi, get_index(model->output_projection, i));
     clear_graph(nodi);
     free(nodi->nodes);
     free(nodi);
@@ -27,7 +29,7 @@ static void _clear_transformer(transformer* model){
 ################################################################
 */
 
-transformer* init_transformer_graph(af_array input, const int hidden_layers[], int n_hidden){
+transformer* init_transformer_graph(af_array input, const int hidden_layers[], int n_hidden, int n_outputs){
     dim_t tokens, d_model, dim2, dim3;
 
     // Dimensioni dell'input: [token, d_model].
@@ -61,6 +63,16 @@ transformer* init_transformer_graph(af_array input, const int hidden_layers[], i
         af_constant(&gamma, 1.0, 2, dims_gamma, f64);
         add_node(model->layer_norm, create_val(gamma, TYPE_BIAS));
     }
+
+    // Proiezione finale da d_model al numero di uscite richiesto.
+    //logits = norm_mlp × W_out + b_out
+    model->output_projection = create_vector(2);
+    add_node(model->output_projection, create_val(init_weights(d_model, n_outputs), TYPE_WEIGHT));
+
+    af_array bias = NULL;
+    dim_t dims_bias[] = {1, n_outputs};
+    af_constant(&bias, 0.0, 2, dims_bias, f64);
+    add_node(model->output_projection, create_val(bias, TYPE_BIAS));
 
     // layers: [d_model, layer nascosti..., d_model].
     layers[0] = (int)d_model;
@@ -112,8 +124,12 @@ node* forward_transformer(transformer* model){
     node* residuo_mlp = add_op(norm_att, output, NULL, OP_SUM);
     node* norm_mlp = add_op(residuo_mlp, get_index(model->layer_norm, 1), NULL, OP_RMSNORM);
 
-    //Prediction
-    return  add_op(norm_mlp, NULL, NULL, OP_SOFTMAX);
+    // Proiezione finale e distribuzione sulle classi.
+    //logits = norm_mlp × W_out + b_out
+    //output = softmax(logits)
+    node* logits = add_op(norm_mlp, get_index(model->output_projection, 0), NULL, OP_MATMUL);
+    logits = add_op(logits, get_index(model->output_projection, 1), NULL, OP_SUM);
+    return add_op(logits, NULL, NULL, OP_SOFTMAX);
 }
 
 /*
@@ -170,6 +186,7 @@ void update_weights_transformer(transformer* model){
     _update_weights_transformer_helper(model->mlp);
     _update_weights_transformer_helper(model->attention);
     _update_weights_transformer_helper(model->layer_norm);
+    _update_weights_transformer_helper(model->output_projection);
 }
 
 void _update_weights_transformer_helper(vector* graph){
@@ -192,5 +209,6 @@ void free_transformer(transformer* model){
     free_graph(model->mlp);
     free_graph(model->attention);
     free_graph(model->layer_norm);
+    free_graph(model->output_projection);
     free(model);
 }

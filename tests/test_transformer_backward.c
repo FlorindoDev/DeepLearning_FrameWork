@@ -27,31 +27,34 @@ void test_transformer_backward(void){
     double gamma1[] = {1.1, 0.9};
     double wh[] = {0.6, 0.2, 0.1, 0.5, 0.3, 0.4};
     double bh[] = {0.2, 0.1, 0.3};
-    double wo[] = {0.4, 0.3, 0.2, 0.1, 0.5, 0.6};
-    double bo[] = {0.2, 0.1};
+    double w_mlp_output[] = {0.4, 0.3, 0.2, 0.1, 0.5, 0.6};
+    double b_mlp_output[] = {0.2, 0.1};
     double gamma2[] = {0.8, 1.2};
-    const double labels[] = {1, 0, 0, 1};
+    double wo[] = {0.4, -0.3, 0.1, 0.5, -0.2, 0.6};
+    double bo[] = {0.1, -0.2, 0.3};
+    const double labels[] = {1, 0, 0, 0, 0, 1};
     int hidden[] = {3};
     af_array input = test_array(x, 2, 2);
-    af_array target = test_array(labels, 2, 2);
-    transformer* model = init_transformer_graph(input, hidden, 1);
+    af_array target = test_array(labels, 2, 3);
+    transformer* model = init_transformer_graph(input, hidden, 1, 3);
 
     node* params[] = {
         get_index(model->attention, 3), get_index(model->attention, 0),
         get_index(model->attention, 1), get_index(model->attention, 2),
         get_index(model->layer_norm, 0), get_index(model->mlp, 0),
         get_index(model->mlp, 1), get_index(model->mlp, 2),
-        get_index(model->mlp, 3), get_index(model->layer_norm, 1)
+        get_index(model->mlp, 3), get_index(model->layer_norm, 1),
+        get_index(model->output_projection, 0), get_index(model->output_projection, 1)
     };
-    double* values[] = {x, wq, wk, wv, gamma1, wh, bh, wo, bo, gamma2};
+    double* values[] = {x, wq, wk, wv, gamma1, wh, bh, w_mlp_output, b_mlp_output, gamma2, wo, bo};
     const char* names[] = {"input", "Wq", "Wk", "Wv", "gamma attenzione",
                            "peso nascosto", "bias nascosto", "peso uscita",
-                           "bias uscita", "gamma MLP"};
-    const int rows[] = {2, 2, 2, 2, 1, 2, 1, 3, 1, 1};
-    const int cols[] = {2, 2, 2, 2, 2, 3, 3, 2, 2, 2};
+                           "bias uscita", "gamma MLP", "W_o", "b_o"};
+    const int rows[] = {2, 2, 2, 2, 1, 2, 1, 3, 1, 1, 2, 1};
+    const int cols[] = {2, 2, 2, 2, 2, 3, 3, 2, 2, 2, 3, 3};
     const int groups = (int)(sizeof params / sizeof params[0]);
-    double analytic[10][6] = {{0}};
-    int valid[10] = {0}, errors = 0;
+    double analytic[12][6] = {{0}};
+    int valid[12] = {0}, errors = 0;
 
     for(int group = 0; group < groups; group++)
         set_values(params[group], values[group], rows[group], cols[group]);
@@ -105,9 +108,20 @@ void test_transformer_backward(void){
             printf("    [OK] %s: errore massimo %.2e\n", names[group], max_error);
         }
     }
+    train_transformer(CROSS_ENTROPY, target, model);
+    double updated[6];
+    test_assert(af_get_data_ptr(updated, model->output_projection->nodes[0]->valore) == AF_SUCCESS, "lettura proiezione aggiornata");
+    int changed = 0;
+    for(int i = 0; i < 6; i++) changed |= fabs(updated[i] - wo[i]) > 1e-12;
+    test_assert(changed, "aggiornamento di W_o");
+    double updated_bias[3];
+    test_assert(af_get_data_ptr(updated_bias, model->output_projection->nodes[1]->valore) == AF_SUCCESS, "lettura bias aggiornato");
+    changed = 0;
+    for(int i = 0; i < 3; i++) changed |= fabs(updated_bias[i] - bo[i]) > 1e-12;
+    test_assert(changed, "aggiornamento di b_o");
     free_transformer(model);
     af_release_array(input);
     af_release_array(target);
     test_assert(errors == 0, "gradienti Transformer post-norm");
-    test_pass("Gradienti di input, attenzione, MLP e gamma verificati con differenze finite.");
+    test_pass("Gradienti di input, attenzione, MLP, gamma, W_o e b_o verificati con differenze finite.");
 }

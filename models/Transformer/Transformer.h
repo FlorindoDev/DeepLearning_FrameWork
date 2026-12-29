@@ -9,11 +9,12 @@ typedef struct transformer{
     vector* attention;
     vector* mlp;
     vector* layer_norm;
+    vector* output_projection;
 } transformer;
 
 // Input [token, d_model]; la MLP va da d_model ai layer nascosti e torna a d_model.
-// Il modello conserva il proprio handle dell'input.
-transformer* init_transformer_graph(af_array input, const int hidden_layers[], int n_hidden);
+// L'output ha n_outputs colonne. Il modello conserva il proprio handle dell'input.
+transformer* init_transformer_graph(af_array input, const int hidden_layers[], int n_hidden, int n_outputs);
 
 // L'output resta valido fino al prossimo forward, train o free del Transformer.
 node* forward_transformer(transformer* model);

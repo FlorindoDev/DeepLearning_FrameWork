@@ -36,13 +36,14 @@ void test_transformer_graph(void){
     const double wm[] = {0.8, 0.2, 0.1, 0.7};
     const double bias[] = {0.2, 0.1};
     const double gamma1[] = {1.1, 0.9}, gamma2[] = {0.8, 1.2};
+    const double projection[] = {0.6, -0.2, 0.3, 0.9}, projection_bias[] = {0.1, -0.1};
     const double labels[] = {1, 0, 0, 1};
     double q[4] = {0}, k[4] = {0}, v[4] = {0};
     double scores[4] = {0}, probabilities[4], attention[4] = {0}, expected[4];
     double residual1[4], normalized1[4], scaled1[4], logits[4];
     double mlp_output[4], residual2[4], normalized2[4], scaled2[4];
     af_array input = test_array(x, 2, 2), target = test_array(labels, 2, 2);
-    transformer* model = init_transformer_graph(input, NULL, 0);
+    transformer* model = init_transformer_graph(input, NULL, 0, 2);
     set_matrix(get_index(model->attention, 0), wq, 2, 2);
     set_matrix(get_index(model->attention, 1), wk, 2, 2);
     set_matrix(get_index(model->attention, 2), wv, 2, 2);
@@ -50,10 +51,16 @@ void test_transformer_graph(void){
     set_matrix(get_index(model->mlp, 1), bias, 1, 2);
     set_matrix(get_index(model->layer_norm, 0), gamma1, 1, 2);
     set_matrix(get_index(model->layer_norm, 1), gamma2, 1, 2);
+    set_matrix(get_index(model->output_projection, 0), projection, 2, 2);
+    set_matrix(get_index(model->output_projection, 1), projection_bias, 1, 2);
 
     node* output = forward_transformer(model);
     test_assert(output->operazione == OP_SOFTMAX, "uscita softmax Transformer");
-    node* scaled2_node = parent_with_op(output, 0, OP_MUL);
+    node* projected_sum = parent_with_op(output, 0, OP_SUM);
+    node* projected = parent_with_op(projected_sum, 0, OP_MATMUL);
+    node* scaled2_node = parent_with_op(projected, 0, OP_MUL);
+    test_assert(get_index(projected->fathers, 1) == get_index(model->output_projection, 0) &&
+                get_index(projected_sum->fathers, 1) == get_index(model->output_projection, 1), "parametri della proiezione finale");
     node* norm2_node = parent_with_op(scaled2_node, 0, OP_RMSNORM);
     node* residual2_node = parent_with_op(norm2_node, 0, OP_SUM);
     node* scaled1_node = parent_with_op(residual2_node, 0, OP_MUL);
@@ -127,7 +134,8 @@ void test_transformer_graph(void){
             normalized2[i] = residual2[i] / r;
             scaled2[i] = normalized2[i] * gamma2[col];
         }
-        double p0 = exp(scaled2[row]), p1 = exp(scaled2[row + 2]);
+        double p0 = exp(scaled2[row] * projection[0] + scaled2[row + 2] * projection[1] + projection_bias[0]);
+        double p1 = exp(scaled2[row] * projection[2] + scaled2[row + 2] * projection[3] + projection_bias[1]);
         expected[row] = p0 / (p0 + p1);
         expected[row + 2] = p1 / (p0 + p1);
     }
@@ -166,7 +174,7 @@ static void check_hidden_layer(void){
     const double labels[] = {1, 0, 0, 1};
     int hidden[] = {3};
     af_array input = test_array(x, 2, 2), target = test_array(labels, 2, 2);
-    transformer* model = init_transformer_graph(input, hidden, 1);
+    transformer* model = init_transformer_graph(input, hidden, 1, 2);
     for(int i = 0; i < 3; i++) set_matrix(get_index(model->attention, i), attention_weights, 2, 2);
     node* params[] = {get_index(model->mlp, 0), get_index(model->mlp, 1),
                       get_index(model->mlp, 2), get_index(model->mlp, 3)};
@@ -229,7 +237,7 @@ void test_transformer(void){
     const double labels[] = {1, 0, 0, 1};
     af_array input = test_array(x, 2, 2);
     af_array target = test_array(labels, 2, 2);
-    transformer* model = init_transformer_graph(input, NULL, 0);
+    transformer* model = init_transformer_graph(input, NULL, 0, 2);
     node* params[] = {get_index(model->attention, 0), get_index(model->attention, 1),
                       get_index(model->attention, 2), get_index(model->mlp, 0),
                       get_index(model->mlp, 1), get_index(model->attention, 3)};
@@ -316,9 +324,9 @@ void test_transformer_loop(void){
 
     int hidden[] = {4};
     af_set_seed(42);
-    transformer* loop = init_transformer_graph(data.inputs[0], hidden, 1);
+    transformer* loop = init_transformer_graph(data.inputs[0], hidden, 1, 2);
     af_set_seed(42);
-    transformer* manual = init_transformer_graph(data.inputs[0], hidden, 1);
+    transformer* manual = init_transformer_graph(data.inputs[0], hidden, 1, 2);
     double before[4];
     test_assert(af_get_data_ptr(before, get_index(loop->attention, 0)->valore) == AF_SUCCESS, "peso iniziale");
     train_loop_transformer(CROSS_ENTROPY, data.inputs, data.targets, CONTAINS_B_SEQUENCES, loop, 0);
@@ -403,7 +411,7 @@ void test_transformer_majority(void){
 
     int hidden[] = {4};
     af_set_seed(42);
-    transformer* model = init_transformer_graph(data.train.inputs[0], hidden, 1);
+    transformer* model = init_transformer_graph(data.train.inputs[0], hidden, 1, 2);
     train_loop_transformer(CROSS_ENTROPY, data.train.inputs, data.train.targets,
                            data.train.count, model, 1000);
     int correct = 0, baseline = 0;

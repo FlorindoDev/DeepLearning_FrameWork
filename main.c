@@ -1,7 +1,6 @@
 #include "models/MLP/MLP.h"
 #include "models/Transformer/Transformer.h"
 #include "data/mnist_loader.h"
-#include "data/majority_ab.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,11 +8,11 @@
 // Scegli MODEL_MLP, MODEL_TRANSFORMER oppure MODEL_ENTRAMBI.
 typedef enum {MODEL_MLP, MODEL_TRANSFORMER, MODEL_ENTRAMBI} model_choice;
 #define MODEL_TO_RUN  MODEL_ENTRAMBI
-#define TRANSFORMER_EPOCHS 1000
+#define TRANSFORMER_EPOCHS 10
 // Numero di input di training da mostrare con il relativo output a fine training.
 #define PRINT_FIRST_INPUTS 0
 // Layer nascosti della MLP nel Transformer; per esempio {8, 4}.
-static const int TRANSFORMER_HIDDEN_LAYERS[] = {4};
+static const int TRANSFORMER_HIDDEN_LAYERS[] = {64,32};
 // Layer nascosti della MLP classica; per esempio {128, 64}.
 static const int MLP_HIDDEN_LAYERS[] = {64};
 
@@ -171,130 +170,122 @@ static int run_mlp(int argc, char** argv){
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-static void evaluate_transformer(transformer* model, const majority_split* split,
-                                 const char* nome, int mostra_sequenze){
-    node* input = get_index(model->attention, 3);
-    af_array originale = NULL;
-    af_retain_array(&originale, input->valore);
-    double loss_totale = 0;
-    int corretti = 0, baseline = 0;
+enum { PATCHES = 16, PATCH_SIDE = 7, PATCH_FEATURES = PATCH_SIDE * PATCH_SIDE + 1 };
+typedef enum { LEARNED, UNIFORM, LOCAL } attention_mode;
 
-    for(int i = 0; i < split->count; i++){
-        af_array prossimo = NULL;
-        af_retain_array(&prossimo, split->inputs[i]);
-        af_release_array(input->valore);
-        input->valore = prossimo;
-        node* output = forward_transformer(model);
-        af_array probabilita = output->valore;
-        af_array loss = cross_entropy(probabilita, split->targets[i]);
-        double p[MAJORITY_TOKENS * 2], valore_loss = 0;
-        af_get_data_ptr(p, probabilita);
-        af_get_scalar(&valore_loss, loss);
-        loss_totale += valore_loss;
-        int mask = split->masks[i], b_count = 0;
-        for(int token = 0; token < MAJORITY_TOKENS; token++) b_count += (mask >> token) & 1;
-        int atteso = b_count > MAJORITY_TOKENS / 2;
-        if(mostra_sequenze){
-            printf("  ");
-            for(int token = 0; token < MAJORITY_TOKENS; token++)
-                printf("%c%s", ((mask >> token) & 1) ? 'B' : 'A', token + 1 == MAJORITY_TOKENS ? "" : " ");
-            printf(" | maggioranza: %c | predizioni: ", atteso ? 'B' : 'A');
+// I 49 pixel della patch e la sua posizione nella griglia 4 x 4.
+static af_array patch_input(const mnist_data* data, int index){
+    af_seq slice[] = {af_make_seq(index, index, 1), af_span};
+    af_array row = NULL, input = NULL;
+    double pixels[MNIST_FEATURES], features[PATCHES * PATCH_FEATURES] = {0};
+    if(af_index(&row, data->input, 2, slice) != AF_SUCCESS) return NULL;
+    af_err status = af_get_data_ptr(pixels, row);
+    af_release_array(row);
+    if(status != AF_SUCCESS) return NULL;
+    for(int patch = 0; patch < PATCHES; patch++){
+        int origin = (patch / 4 * 28 + patch % 4) * PATCH_SIDE;
+        for(int y = 0; y < PATCH_SIDE; y++){
+            for(int x = 0; x < PATCH_SIDE; x++){
+                int feature = y * PATCH_SIDE + x;
+                features[feature * PATCHES + patch] = pixels[origin + y * 28 + x];
+            }
         }
-        for(int token = 0; token < MAJORITY_TOKENS; token++){
-            int previsto = p[token + MAJORITY_TOKENS] > p[token];
-            corretti += previsto == atteso;
-            baseline += ((mask >> token) & 1) == atteso;
-            if(mostra_sequenze) printf("%c%s", previsto ? 'B' : 'A', token + 1 == MAJORITY_TOKENS ? "\n" : " ");
-        }
-        af_release_array(loss);
+        features[(PATCH_FEATURES - 1) * PATCHES + patch] = patch / 15.0;
     }
-    int totale = split->count * MAJORITY_TOKENS;
-    printf("%s: loss media %.4f | Transformer %d/%d token | solo token %d/%d\n",
-           nome, loss_totale / split->count, corretti, totale, baseline, totale);
-    af_release_array(input->valore);
-    input->valore = originale;
+    dim_t shape[] = {PATCHES, PATCH_FEATURES};
+    if(af_create_array(&input, features, 2, shape, f64) != AF_SUCCESS) return NULL;
+    return input;
 }
 
-static void print_transformer_examples(transformer* model, const majority_split* split, int count){
-    if(count <= 0) return;
-    if(count > split->count) count = split->count;
-    node* input = get_index(model->attention, 3);
-    af_array originale = NULL;
-    af_retain_array(&originale, input->valore);
-
-    printf("\nPrimi %d input di training del Transformer:\n", count);
-    for(int i = 0; i < count; i++){
-        af_array prossimo = NULL;
-        af_retain_array(&prossimo, split->inputs[i]);
-        af_release_array(input->valore);
-        input->valore = prossimo;
-        node* output = forward_transformer(model);
-        printf("Sequenza %d: ", i + 1);
-        for(int token = 0; token < MAJORITY_TOKENS; token++)
-            printf("%c%s", ((split->masks[i] >> token) & 1) ? 'B' : 'A',
-                   token + 1 == MAJORITY_TOKENS ? "\n" : " ");
-        printf("Dimensioni ArrayFire [5 2 1 1]: 5 token, 2 colonne, ultime due dimensioni uguali a 1.\n");
-        printf("Input: colonne A e B; [1, 0] = A, [0, 1] = B.\n");
-        af_print_array_gen("Input Transformer", split->inputs[i], 4);
-        printf("Output: probabilita' della maggioranza A e B per ciascun token.\n");
-        af_print_array_gen("Output Transformer (softmax)", output->valore, 4);
-    }
-    af_release_array(input->valore);
-    input->valore = originale;
+// Trasferisce al nodo pubblico del Transformer la proprietà del nuovo handle.
+static void replace_value(node* parameter, af_array value){
+    af_release_array(parameter->valore);
+    parameter->valore = value;
 }
 
-static int run_transformer(int epochs, const int hidden[], int n_hidden){
-    majority_data data;
-    if(!majority_ab_init(&data)){
-        fprintf(stderr, "[!] Impossibile creare i dati delle sequenze\n");
-        return EXIT_FAILURE;
-    }
+static int zero_projection(transformer* model, int projection){
+    dim_t shape[] = {PATCH_FEATURES, PATCH_FEATURES};
+    af_array zero = NULL;
+    if(af_constant(&zero, 0, 2, shape, f64) != AF_SUCCESS) return 0;
+    replace_value(model->attention->nodes[projection], zero);
+    return 1;
+}
 
-    af_set_seed(42);
-    transformer* model = init_transformer_graph(data.train.inputs[0], hidden, n_hidden);
-    printf("Transformer: maggioranza A/B su %d token | epoche: %d\n", MAJORITY_TOKENS, epochs);
-    printf("MLP: 2");
-    for(int i = 0; i < n_hidden; i++) printf(" -> %d", hidden[i]);
-    printf(" -> 2\n");
-    printf("Prima del training:\n");
-    evaluate_transformer(model, &data.train, "  Training", 0);
-    evaluate_transformer(model, &data.test, "  Test", 0);
-    train_loop_transformer(CROSS_ENTROPY, data.train.inputs, data.train.targets,
-                           data.train.count, model, epochs);
-    printf("Dopo il training:\n");
-    evaluate_transformer(model, &data.train, "  Training", 0);
-    evaluate_transformer(model, &data.test, "  Test", 1);
-    print_transformer_examples(model, &data.train, PRINT_FIRST_INPUTS);
-    free_transformer(model);
-    majority_ab_free(&data);
-    return EXIT_SUCCESS;
+static int evaluate_patches(transformer* model, const mnist_data* test, const char* name){
+    int correct = 0;
+    for(int i = 0; i < test->count; i++){
+        af_array input = patch_input(test, i);
+        if(!input) return 0;
+        replace_value(model->attention->nodes[3], input);
+        double probabilities[PATCHES * MNIST_CLASSES];
+        if(af_get_data_ptr(probabilities, forward_transformer(model)->valore) != AF_SUCCESS) return 0;
+        double scores[MNIST_CLASSES] = {0};
+        int best = 0;
+        for(int digit = 0; digit < MNIST_CLASSES; digit++){
+            for(int patch = 0; patch < PATCHES; patch++)
+                scores[digit] += probabilities[digit * PATCHES + patch];
+            if(scores[digit] > scores[best]) best = digit;
+        }
+        correct += best == test->labels[i];
+    }
+    printf("%s | test %d/%d immagini (%.2f%%)\n", name, correct, test->count, 100.0 * correct / test->count);
+    return 1;
+}
+
+static int run_transformer(int epochs, int train_limit, int test_limit){
+    mnist_data train = {0}, test = {0};
+    af_array targets[MNIST_CLASSES] = {0};
+    dim_t shape[] = {PATCHES, MNIST_CLASSES};
+    int ok = mnist_load("train", train_limit, &train) && mnist_load("t10k", test_limit, &test);
+    for(int digit = 0; ok && digit < MNIST_CLASSES; digit++){
+        double target[PATCHES * MNIST_CLASSES] = {0};
+        for(int patch = 0; patch < PATCHES; patch++) target[digit * PATCHES + patch] = 1;
+        ok = af_create_array(&targets[digit], target, 2, shape, f64) == AF_SUCCESS;
+    }
+    const char* names[] = {"Attenzione appresa", "Attenzione uniforme", "Patch indipendenti"};
+    for(attention_mode mode = LEARNED; ok && mode <= LOCAL; mode++){
+        af_array initial = patch_input(&train, 0);
+        if(!initial){ ok = 0; break; }
+        af_set_seed(42);
+        transformer* model = init_transformer_graph(initial, TRANSFORMER_HIDDEN_LAYERS,
+            sizeof TRANSFORMER_HIDDEN_LAYERS / sizeof TRANSFORMER_HIDDEN_LAYERS[0], MNIST_CLASSES);
+        af_release_array(initial);
+        // Con Q e K entrambe nulle, anche i loro gradienti restano nulli.
+        if(mode == UNIFORM) ok = zero_projection(model, 0) && zero_projection(model, 1);
+        for(int epoch = 0; ok && epoch < epochs; epoch++){
+            for(int i = 0; ok && i < train.count; i++){
+                af_array input = patch_input(&train, i);
+                if(!input){ ok = 0; break; }
+                replace_value(model->attention->nodes[3], input);
+                if(mode == LOCAL) ok = zero_projection(model, 2);
+                if(ok) train_transformer(CROSS_ENTROPY, targets[train.labels[i]], model);
+            }
+        }
+        if(ok && mode == LOCAL) ok = zero_projection(model, 2);
+        if(ok) ok = evaluate_patches(model, &test, names[mode]);
+        if(ok && mode == LEARNED)
+            ok = zero_projection(model, 2) && evaluate_patches(model, &test, "Modello appreso con attenzione spenta");
+        free_transformer(model);
+    }
+    for(int i = 0; i < MNIST_CLASSES; i++) if(targets[i]) af_release_array(targets[i]);
+    mnist_free(&train);
+    mnist_free(&test);
+    if(!ok) fprintf(stderr, "Esperimento MNIST non completato\n");
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int main(int argc, char** argv){
-    int result = EXIT_SUCCESS;
-    int transformer_epochs = TRANSFORMER_EPOCHS;
-    const int* hidden = TRANSFORMER_HIDDEN_LAYERS;
-    int n_hidden = (int)(sizeof TRANSFORMER_HIDDEN_LAYERS / sizeof TRANSFORMER_HIDDEN_LAYERS[0]);
-    int hidden_args[argc > 2 ? argc - 2 : 1];
-    if(MODEL_TO_RUN == MODEL_TRANSFORMER){
-        if(argc > 1 && !positive_number(argv[1], &transformer_epochs)){
-            fprintf(stderr, "Uso: %s [epoche_transformer] [layer_nascosto ...]\n", argv[0]);
-            return EXIT_FAILURE;
-        }
-        if(argc > 2){
-            n_hidden = argc - 2;
-            for(int i = 0; i < n_hidden; i++){
-                if(!positive_number(argv[i + 2], &hidden_args[i])){
-                    fprintf(stderr, "[!] Le dimensioni dei layer devono essere positive\n");
-                    return EXIT_FAILURE;
-                }
-            }
-            hidden = hidden_args;
-        }
+    int epochs = TRANSFORMER_EPOCHS, train_limit = 1000, test_limit = 200;
+    if(MODEL_TO_RUN == MODEL_TRANSFORMER &&
+       (argc > 4 || (argc > 1 && !positive_number(argv[1], &epochs)) ||
+        (argc > 2 && !positive_number(argv[2], &train_limit)) ||
+        (argc > 3 && !positive_number(argv[3], &test_limit)))){
+        fprintf(stderr, "Uso: %s [epoche] [esempi_train] [esempi_test]\n", argv[0]);
+        return EXIT_FAILURE;
     }
-    if(MODEL_TO_RUN == MODEL_MLP || MODEL_TO_RUN == MODEL_ENTRAMBI)
-        if(run_mlp(argc, argv) != EXIT_SUCCESS) result = EXIT_FAILURE;
-    if(MODEL_TO_RUN == MODEL_TRANSFORMER || MODEL_TO_RUN == MODEL_ENTRAMBI)
-        if(run_transformer(transformer_epochs, hidden, n_hidden) != EXIT_SUCCESS) result = EXIT_FAILURE;
+    int result = EXIT_SUCCESS;
+    if(MODEL_TO_RUN != MODEL_TRANSFORMER) result = run_mlp(argc, argv);
+    if(MODEL_TO_RUN != MODEL_MLP && run_transformer(epochs, train_limit, test_limit) != EXIT_SUCCESS)
+        result = EXIT_FAILURE;
     return result;
 }
