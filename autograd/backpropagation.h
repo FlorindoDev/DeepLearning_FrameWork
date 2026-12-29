@@ -3,6 +3,7 @@
     #include "../general.h"
     #include "../activation_functions/activation_function.h"
     #include "../loss/loss.h"
+    #include "../normalization/norm.h"
     #include "../container/graph.h"
     #include "../container/vector.h"
 

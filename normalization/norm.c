@@ -23,47 +23,53 @@ af_array rms_norm(af_array to_norm){
     return risultato;
 }
 
-af_array rms_norm_derivative(af_array input){
-    dim_t dims[4];
+af_array rms_norm_derivative(af_array x, af_array g){
     af_dtype tipo;
-    af_get_dims(&dims[0], &dims[1], &dims[2], &dims[3], input);
-    af_get_type(&tipo, input);
+    af_get_type(&tipo, g);
 
-    af_array quadrati = 0, media = 0, epsilon = 0, somma = 0, radice = 0;
-    af_array normalizzato = 0, normalizzato_j = 0, prodotto = 0, scala = 0;
-    af_array prodotto_scalato = 0, identita = 0, delta = 0, differenza = 0, risultato = 0;
-    dim_t scalare[] = {1};
-    dim_t forma_identita[] = {dims[1], dims[1]};
-    dim_t forma_delta[] = {1, dims[1], dims[1]};
+    af_array x_convertito = NULL;
+    af_array quadrati = NULL, media_quadrati = NULL;
+    af_array epsilon = NULL, somma = NULL, r = NULL;
+    af_array gx = NULL, media_gx = NULL;
+    af_array r_quadrato = NULL, r_cubo = NULL;
+    af_array primo_termine = NULL, secondo_termine = NULL;
+    af_array prodotto = NULL, risultato = NULL;
 
-    // J[i,j] = (delta[i,j] - (x[i]/r)*(x[j]/r)/d) / r.
-    af_mul(&quadrati, input, input, false);
-    af_mean(&media, quadrati, 1);
-    af_constant(&epsilon, 1e-5, 1, scalare, tipo);
-    af_add(&somma, media, epsilon, true);
-    af_sqrt(&radice, somma);
-    af_div(&normalizzato, input, radice, true);
-    af_reorder(&normalizzato_j, normalizzato, 0, 2, 1, 3);
-    af_mul(&prodotto, normalizzato, normalizzato_j, true);
-    af_constant(&scala, 1.0 / (double)dims[1], 1, scalare, tipo);
-    af_mul(&prodotto_scalato, prodotto, scala, true);
-    af_identity(&identita, 2, forma_identita, tipo);
-    af_moddims(&delta, identita, 3, forma_delta);
-    af_sub(&differenza, delta, prodotto_scalato, true);
-    af_div(&risultato, differenza, radice, true);
+    dim_t dimensione = 1;
 
+    af_cast(&x_convertito, x, tipo);
+
+    af_mul(&quadrati, x_convertito, x_convertito, false);
+    af_mean(&media_quadrati, quadrati, 1);
+    af_constant(&epsilon, 1e-5, 1, &dimensione, tipo);
+    af_add(&somma, media_quadrati, epsilon, true);
+    af_sqrt(&r, somma);
+
+    af_mul(&gx, g, x_convertito, false);
+    af_mean(&media_gx, gx, 1);
+
+    af_div(&primo_termine, g, r, true);
+
+    af_mul(&r_quadrato, r, r, false);
+    af_mul(&r_cubo, r_quadrato, r, false);
+    af_mul(&prodotto, x_convertito, media_gx, true);
+    af_div(&secondo_termine, prodotto, r_cubo, true);
+
+    // gradiente_x = primo termine - secondo termine.
+    af_sub(&risultato, primo_termine, secondo_termine, false);
+
+    af_release_array(x_convertito);
     af_release_array(quadrati);
-    af_release_array(media);
+    af_release_array(media_quadrati);
     af_release_array(epsilon);
     af_release_array(somma);
-    af_release_array(radice);
-    af_release_array(normalizzato);
-    af_release_array(normalizzato_j);
+    af_release_array(r);
+    af_release_array(gx);
+    af_release_array(media_gx);
+    af_release_array(r_quadrato);
+    af_release_array(r_cubo);
+    af_release_array(primo_termine);
     af_release_array(prodotto);
-    af_release_array(scala);
-    af_release_array(prodotto_scalato);
-    af_release_array(identita);
-    af_release_array(delta);
-    af_release_array(differenza);
+    af_release_array(secondo_termine);
     return risultato;
 }

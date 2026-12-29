@@ -231,62 +231,10 @@ void sum_gradient(node* cur_node){
 }
 
 void rms_norm_gradient(node* cur_node){
-
-    // x: valori ricevuti dalla RMSNorm
-    // g: gradiente che arriva dal nodo successivo
     af_array x = head_values(cur_node->fathers);
     af_array g = sum_child_gradients(cur_node);
-
-    af_dtype tipo;
-    af_get_type(&tipo, g);
-
-    af_array x_convertito = NULL;
-    af_array quadrati = NULL, media_quadrati = NULL;
-    af_array epsilon = NULL, somma = NULL, r = NULL;
-    af_array gx = NULL, media_gx = NULL;
-    af_array r_quadrato = NULL, r_cubo = NULL;
-    af_array primo_termine = NULL, secondo_termine = NULL;
-    af_array prodotto = NULL, risultato = NULL;
-
-    dim_t dimensione = 1;
-
-    af_cast(&x_convertito, x, tipo);
-
-    af_mul(&quadrati, x_convertito, x_convertito, false);
-    af_mean(&media_quadrati, quadrati, 1);
-    af_constant(&epsilon, 1e-5, 1, &dimensione, tipo);
-    af_add(&somma, media_quadrati, epsilon, true);
-    af_sqrt(&r, somma);
-
-    af_mul(&gx, g, x_convertito, false);
-    af_mean(&media_gx, gx, 1);
-
-    af_div(&primo_termine, g, r, true);
-
-    af_mul(&r_quadrato, r, r, false);
-    af_mul(&r_cubo, r_quadrato, r, false);
-    af_mul(&prodotto, x_convertito, media_gx, true);
-    af_div(&secondo_termine, prodotto, r_cubo, true);
-
-    // gradiente_x = primo termine - secondo termine.
-    af_sub(&risultato, primo_termine, secondo_termine, false);
-
-    cur_node->gradiente_input_1 = risultato;
-
-    af_release_array(x_convertito);
+    cur_node->gradiente_input_1 = rms_norm_derivative(x, g);
     af_release_array(g);
-    af_release_array(quadrati);
-    af_release_array(media_quadrati);
-    af_release_array(epsilon);
-    af_release_array(somma);
-    af_release_array(r);
-    af_release_array(gx);
-    af_release_array(media_gx);
-    af_release_array(r_quadrato);
-    af_release_array(r_cubo);
-    af_release_array(primo_termine);
-    af_release_array(prodotto);
-    af_release_array(secondo_termine);
 }
 
 void activation_fun_gradient(node* cur_node,af_array (*fun)(af_array)){
