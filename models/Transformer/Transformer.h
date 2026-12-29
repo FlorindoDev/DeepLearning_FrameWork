@@ -8,6 +8,7 @@
 typedef struct transformer{
     vector* attention;
     vector* mlp;
+    vector* layer_norm;
 } transformer;
 
 // Input [token, d_model]; la MLP va da d_model ai layer nascosti e torna a d_model.
@@ -27,6 +28,8 @@ void train_loop_transformer(loss_fun loss, const af_array inputs[], const af_arr
 // Libera il grafo collegato e l'intero modello, compreso il suo handle dell'input.
 void free_transformer(transformer* model);
 
-void _update_weights_transformer(vector* graph);
+void update_weights_transformer(transformer* model);
+
+void _update_weights_transformer_helper(vector* graph);
 
 #endif

@@ -35,9 +35,12 @@ void test_transformer_graph(void){
     const double wv[] = {0.9, 0.1, 0.3, 0.7};
     const double wm[] = {0.8, 0.2, 0.1, 0.7};
     const double bias[] = {0.2, 0.1};
+    const double gamma1[] = {1.1, 0.9}, gamma2[] = {0.8, 1.2};
     const double labels[] = {1, 0, 0, 1};
     double q[4] = {0}, k[4] = {0}, v[4] = {0};
-    double scores[4] = {0}, probabilities[4], attention[4] = {0}, logits[4] = {0}, expected[4];
+    double scores[4] = {0}, probabilities[4], attention[4] = {0}, expected[4];
+    double residual1[4], normalized1[4], scaled1[4], logits[4];
+    double mlp_output[4], residual2[4], normalized2[4], scaled2[4];
     af_array input = test_array(x, 2, 2), target = test_array(labels, 2, 2);
     transformer* model = init_transformer_graph(input, NULL, 0);
     set_matrix(get_index(model->attention, 0), wq, 2, 2);
@@ -45,14 +48,24 @@ void test_transformer_graph(void){
     set_matrix(get_index(model->attention, 2), wv, 2, 2);
     set_matrix(get_index(model->mlp, 0), wm, 2, 2);
     set_matrix(get_index(model->mlp, 1), bias, 1, 2);
+    set_matrix(get_index(model->layer_norm, 0), gamma1, 1, 2);
+    set_matrix(get_index(model->layer_norm, 1), gamma2, 1, 2);
 
     node* output = forward_transformer(model);
     test_assert(output->operazione == OP_SOFTMAX, "uscita softmax Transformer");
-    node* sum = parent_with_op(output, 0, OP_SUM);
+    node* scaled2_node = parent_with_op(output, 0, OP_MUL);
+    node* norm2_node = parent_with_op(scaled2_node, 0, OP_RMSNORM);
+    node* residual2_node = parent_with_op(norm2_node, 0, OP_SUM);
+    node* scaled1_node = parent_with_op(residual2_node, 0, OP_MUL);
+    node* mlp_output_node = parent_with_op(residual2_node, 1, OP_RELU);
+    node* sum = parent_with_op(mlp_output_node, 0, OP_SUM);
     node* mlp_product = parent_with_op(sum, 0, OP_MATMUL);
     node* input_mlp = parent_with_op(mlp_product, 0, OP_NULL);
     test_assert(input_mlp == find_by_type(model->mlp, TYPE_INPUT), "input della MLP");
-    node* attention_node = parent_with_op(input_mlp, 0, OP_MATMUL);
+    test_assert(parent_with_op(input_mlp, 0, OP_MUL) == scaled1_node, "residuo MLP condiviso");
+    node* norm1_node = parent_with_op(scaled1_node, 0, OP_RMSNORM);
+    node* residual1_node = parent_with_op(norm1_node, 0, OP_SUM);
+    node* attention_node = parent_with_op(residual1_node, 1, OP_MATMUL);
     node* attention_softmax = parent_with_op(attention_node, 0, OP_SOFTMAX);
     node* v_node = parent_with_op(attention_node, 1, OP_MATMUL);
     node* division = parent_with_op(attention_softmax, 0, OP_DIV);
@@ -61,6 +74,9 @@ void test_transformer_graph(void){
     node* k_transpose = parent_with_op(matmul_scores, 1, OP_TRANSPOSE);
     node* k_node = parent_with_op(k_transpose, 0, OP_MATMUL);
     node* model_input = get_index(model->attention, 3);
+    test_assert(get_index(residual1_node->fathers, 0) == model_input, "residuo attenzione");
+    test_assert(get_index(scaled1_node->fathers, 1) == get_index(model->layer_norm, 0) &&
+                get_index(scaled2_node->fathers, 1) == get_index(model->layer_norm, 1), "parametri gamma");
     test_assert(get_index(q_node->fathers, 0) == model_input &&
                 get_index(k_node->fathers, 0) == model_input &&
                 get_index(v_node->fathers, 0) == model_input, "input condiviso da Q, K e V");
@@ -70,7 +86,7 @@ void test_transformer_graph(void){
     test_assert(get_index(division->fathers, 1) == get_index(model->attention, 4) &&
                 get_index(mlp_product->fathers, 1) == get_index(model->mlp, 0) &&
                 get_index(sum->fathers, 1) == get_index(model->mlp, 1), "scala e parametri MLP");
-    test_micro("Ordine dei padri, input condiviso e collegamento attenzione-MLP");
+    test_micro("Attenzione, residuali, RMSNorm, gamma e collegamento MLP");
 
     for(int col = 0; col < 2; col++) for(int row = 0; row < 2; row++) for(int j = 0; j < 2; j++){
         int i = row + 2*col;
@@ -87,13 +103,31 @@ void test_transformer_graph(void){
     }
     for(int col = 0; col < 2; col++) for(int row = 0; row < 2; row++) for(int j = 0; j < 2; j++)
         attention[row + 2*col] += probabilities[row + 2*j] * v[j + 2*col];
+    for(int row = 0; row < 2; row++){
+        residual1[row] = x[row] + attention[row];
+        residual1[row + 2] = x[row + 2] + attention[row + 2];
+        double r = sqrt((residual1[row]*residual1[row] + residual1[row + 2]*residual1[row + 2]) / 2 + 1e-5);
+        for(int col = 0; col < 2; col++){
+            int i = row + 2*col;
+            normalized1[i] = residual1[i] / r;
+            scaled1[i] = normalized1[i] * gamma1[col];
+        }
+    }
     for(int col = 0; col < 2; col++) for(int row = 0; row < 2; row++){
         int i = row + 2*col;
         logits[i] = bias[col];
-        for(int j = 0; j < 2; j++) logits[i] += attention[row + 2*j] * wm[j + 2*col];
+        for(int j = 0; j < 2; j++) logits[i] += scaled1[row + 2*j] * wm[j + 2*col];
+        mlp_output[i] = fmax(0, logits[i]);
+        residual2[i] = scaled1[i] + mlp_output[i];
     }
     for(int row = 0; row < 2; row++){
-        double p0 = exp(logits[row]), p1 = exp(logits[row + 2]);
+        double r = sqrt((residual2[row]*residual2[row] + residual2[row + 2]*residual2[row + 2]) / 2 + 1e-5);
+        for(int col = 0; col < 2; col++){
+            int i = row + 2*col;
+            normalized2[i] = residual2[i] / r;
+            scaled2[i] = normalized2[i] * gamma2[col];
+        }
+        double p0 = exp(scaled2[row]), p1 = exp(scaled2[row + 2]);
         expected[row] = p0 / (p0 + p1);
         expected[row + 2] = p1 / (p0 + p1);
     }
@@ -103,7 +137,15 @@ void test_transformer_graph(void){
     test_array_close(division->valore, scores, 2, 2, "forward Transformer: punteggi scalati");
     test_array_close(attention_softmax->valore, probabilities, 2, 2, "forward Transformer: probabilita attenzione");
     test_array_close(attention_node->valore, attention, 2, 2, "forward Transformer: attenzione");
-    test_array_close(output->valore, expected, 2, 2, "forward Transformer: uscita MLP");
+    test_array_close(residual1_node->valore, residual1, 2, 2, "forward Transformer: residuo attenzione");
+    test_array_close(norm1_node->valore, normalized1, 2, 2, "forward Transformer: prima RMSNorm");
+    test_array_close(scaled1_node->valore, scaled1, 2, 2, "forward Transformer: primo gamma");
+    test_array_close(sum->valore, logits, 2, 2, "forward Transformer: MLP prima di ReLU");
+    test_array_close(mlp_output_node->valore, mlp_output, 2, 2, "forward Transformer: uscita MLP");
+    test_array_close(residual2_node->valore, residual2, 2, 2, "forward Transformer: residuo MLP");
+    test_array_close(norm2_node->valore, normalized2, 2, 2, "forward Transformer: seconda RMSNorm");
+    test_array_close(scaled2_node->valore, scaled2, 2, 2, "forward Transformer: secondo gamma");
+    test_array_close(output->valore, expected, 2, 2, "forward Transformer: softmax finale");
 
     double expected_loss = -(log(expected[0]) + log(expected[3])) / 2;
     node* loss = add_op(output, NULL, target, OP_CROSS_ENTROPY);

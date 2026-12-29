@@ -39,7 +39,8 @@ DATA_HEADERS = $(wildcard data/*.h)
 
 TEST_SOURCES = tests/test_runner.c tests/test_common.c tests/graph_fixture.c \
                tests/test_operations.c tests/test_graph_classic.c \
-               tests/test_graph_shared.c tests/test_batches.c tests/test_transformer.c
+               tests/test_graph_shared.c tests/test_batches.c tests/test_transformer.c \
+               tests/test_transformer_backward.c
 
 TEST_HEADERS = $(wildcard tests/*.h)
 
