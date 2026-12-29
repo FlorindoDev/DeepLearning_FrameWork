@@ -29,7 +29,7 @@ TEST_TARGET = framework_tests
 TEST_COMMAND = ./$(TEST_TARGET)
 endif
 
-LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c normalization/norm.c \
+LIB_SOURCES = container/graph.c container/vector.c container/graph_cleanup.c autograd/backpropagation.c normalization/norm.c \
               activation_functions/activation_function.c loss/loss.c \
               models/MLP/MLP.c models/Transformer/Transformer.c optimizers/optimizer.c
 

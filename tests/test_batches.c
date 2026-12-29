@@ -55,7 +55,7 @@ void test_batches(void){
     train_mlp(CROSS_ENTROPY, target, manual, RELU, SOFTMAX);
     test_assert(af_get_data_ptr(expected_weights, manual->nodes[0]->valore) == AF_SUCCESS, "pesi batch completo");
     test_array_close(loop->nodes[0]->valore, expected_weights, 2, 2, "batch più grande del dataset");
-    _free_mlp(loop); _free_mlp(manual);
+    free_graph(loop); free_graph(manual);
     af_release_array(input); af_release_array(target);
     test_pass("Nessun aggiornamento con zero epoche; batch grande come train singolo.");
 }

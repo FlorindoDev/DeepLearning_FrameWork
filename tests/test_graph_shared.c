@@ -102,7 +102,7 @@ static void check_division_transpose(void){
     test_array_close(other->gradiente_input_1, grad_w, 3, 2, "gradiente altro padre: differenze finite");
 
     af_release_array(seed.gradiente_input_1);
-    _free_mlp(graph);
+    free_graph(graph);
 }
 
 /* (A * B) / trasposta(X * W), matrici memorizzate per colonne. */
@@ -180,7 +180,7 @@ static void check_complex_division_transpose(void){
     test_array_close(nx->gradiente_input_1, grad_x, 2, 3, "gradiente X: differenze finite");
     test_array_close(nw->gradiente_input_1, grad_w, 3, 3, "gradiente W: differenze finite");
     af_release_array(seed.gradiente_input_1);
-    _free_mlp(graph);
+    free_graph(graph);
 }
 
 void test_division_transpose_graphs(void){
@@ -207,7 +207,7 @@ void test_division_transpose_graphs(void){
         test_array_close(left->gradiente_input_1, grad_a, 2, 2, "gradiente primo fattore");
         test_array_close(right->gradiente_input_1, grad_b, 2, 2, "gradiente secondo fattore");
         af_release_array(seed.gradiente_input_1);
-        _free_mlp(graph);
+        free_graph(graph);
     }
     test_pass("Valori e gradienti verificati per entrambi gli ingressi.");
 
@@ -279,6 +279,6 @@ void test_nested_division_graph(void){
     test_array_close(input->gradiente_input_1, grad_x, 2, 2, "gradiente input prodotto: differenze finite");
     test_array_close(weight->gradiente_input_1, grad_w, 2, 2, "gradiente peso prodotto: differenze finite");
     af_release_array(seed.gradiente_input_1);
-    _free_mlp(graph);
+    free_graph(graph);
     test_pass("Forward e gradienti verificati con un prodotto al denominatore.");
 }

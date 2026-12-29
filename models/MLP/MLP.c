@@ -2,74 +2,7 @@
 
 /*
 ################################################################
-# RILASCIO DELLA MEMORIA DELLA MLP                             #
-################################################################
-*/
-
-static void _clear_gradients(node* nodo){
-    if(nodo->gradiente_input_1 != NULL) af_release_array(nodo->gradiente_input_1);
-    if(nodo->gradiente_input_2 != NULL) af_release_array(nodo->gradiente_input_2);
-    nodo->gradiente_input_1 = NULL;
-    nodo->gradiente_input_2 = NULL;
-}
-
-static void _free_vector(vector* vec){
-    if(vec != NULL){
-        free(vec->nodes);
-        free(vec);
-    }
-}
-
-void _clear_mlp(vector* graph){
-    vector* nodi = create_vector(graph->length > 0 ? graph->length : 1);
-    for(int i = 0; i < graph->length; i++) add_node(nodi, graph->nodes[i]);
-
-    // Raccogli i nodi prima di liberarli, evitando di visitare due volte quelli condivisi.
-    for(int i = 0; i < nodi->length; i++){
-        vector* figli = nodi->nodes[i]->childs;
-        if(figli == NULL) continue;
-        for(int j = 0; j < figli->length; j++){
-            node* figlio = figli->nodes[j];
-            int presente = 0;
-            for(int k = 0; k < nodi->length; k++){
-                if(nodi->nodes[k] == figlio) presente = 1;
-            }
-            if(!presente){
-                if(nodi->length == nodi->size) nodi = resize_vector(nodi);
-                add_node(nodi, figlio);
-            }
-        }
-    }
-
-    for(int i = 0; i < nodi->length; i++){
-        node* corrente = nodi->nodes[i];
-        _clear_gradients(corrente);
-        _free_vector(corrente->childs);
-        _free_vector(corrente->fathers);
-        corrente->childs = NULL;
-        corrente->fathers = NULL;
-        corrente->in_queue = 0;
-        corrente->gradients_to_be_received = 0;
-        if(i >= graph->length){
-            if(corrente->valore != NULL) af_release_array(corrente->valore);
-            free(corrente);
-        }
-    }
-    _free_vector(nodi);
-}
-
-void _free_mlp(vector* graph){
-    _clear_mlp(graph);
-    for(int i = 0; i < graph->length; i++){
-        if(graph->nodes[i]->valore != NULL) af_release_array(graph->nodes[i]->valore);
-        free(graph->nodes[i]);
-    }
-    _free_vector(graph);
-}
-
-/*
-################################################################
-# MLP                                                          #
+# INIZIALIZZAZIONE                                             #
 ################################################################
 */
 
@@ -99,30 +32,14 @@ vector* init_graph(int layers[], int nlayers, af_array input){
     return graph;
 }
 
-void _update_weights(vector* graph){
-    for(int i = 0; i < graph->length; i++){
-        node* current = graph->nodes[i];
-        if(current->tipo == TYPE_WEIGHT || current->tipo == TYPE_BIAS){
-            sgd(&current->valore, current->gradiente_input_1, 0.01);
-        }
-    }
-}
-
-void train_mlp(loss_fun loss, af_array target, vector* graph, activation_fun activation, activation_fun output_fun){
-    node* prediction = forward_mlp(graph, activation, output_fun);
-    node* node_loss = NULL;
-
-    if(loss == CROSS_ENTROPY)
-        node_loss = add_op(prediction, NULL, target, OP_CROSS_ENTROPY);
-
-    node* nodi[] = {node_loss};
-    vector leafs = {.nodes = nodi, .size = 1, .length = 1};
-    backwards(&leafs, target);
-    _update_weights(graph);
-}
+/*
+################################################################
+# FORWARD                                                      #
+################################################################
+*/
 
 node* forward_mlp(vector* graph, activation_fun activation, activation_fun output_fun){
-    _clear_mlp(graph);
+    clear_graph(graph);
     node* current = graph->nodes[graph->length - 1];
 
     for(int i = 0; i < graph->length - 1; i += 2){
@@ -136,6 +53,25 @@ node* forward_mlp(vector* graph, activation_fun activation, activation_fun outpu
     if(output_fun == RELU) return add_op(current, NULL, NULL, OP_RELU);
 
     return add_op(current, NULL, NULL, OP_SOFTMAX);
+}
+
+/*
+################################################################
+# TRAINING                                                     #
+################################################################
+*/
+
+void train_mlp(loss_fun loss, af_array target, vector* graph, activation_fun activation, activation_fun output_fun){
+    node* prediction = forward_mlp(graph, activation, output_fun);
+    node* node_loss = NULL;
+
+    if(loss == CROSS_ENTROPY)
+        node_loss = add_op(prediction, NULL, target, OP_CROSS_ENTROPY);
+
+    node* nodi[] = {node_loss};
+    vector leafs = {.nodes = nodi, .size = 1, .length = 1};
+    backwards(&leafs, target);
+    _update_weights(graph);
 }
 
 void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun activation, int epochs, int batch_size){
@@ -172,7 +108,7 @@ void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun ac
                 if(input_batch != NULL) af_release_array(input_batch);
                 if(target_batch != NULL) af_release_array(target_batch);
                 fprintf(stderr, "[!] Impossibile creare il batch\n");
-                if(eseguito) _clear_mlp(graph);
+                if(eseguito) clear_graph(graph);
                 return;
             }
 
@@ -185,7 +121,20 @@ void train_loop(loss_fun loss, af_array target, vector* graph, activation_fun ac
             inizio += numero;
         }
     }
-    if(eseguito) _clear_mlp(graph);
+    if(eseguito) clear_graph(graph);
 }
 
+/*
+################################################################
+# AGGIORNAMENTO PESI                                           #
+################################################################
+*/
 
+void _update_weights(vector* graph){
+    for(int i = 0; i < graph->length; i++){
+        node* current = graph->nodes[i];
+        if(current->tipo == TYPE_WEIGHT || current->tipo == TYPE_BIAS){
+            sgd(&current->valore, current->gradiente_input_1, 0.01);
+        }
+    }
+}

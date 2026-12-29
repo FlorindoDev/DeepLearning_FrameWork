@@ -63,7 +63,7 @@ static int evaluate(vector* model, const mnist_data* data, const char* name){
 
     free(predictions);
     if(loss != NULL) af_release_array(loss);
-    _clear_mlp(model);
+    clear_graph(model);
     input_node->valore = training_input;
     return ok;
 }
@@ -104,7 +104,7 @@ static int print_mlp_examples(vector* model, const mnist_data* data, int count){
         af_print_array_gen("Input MNIST", esempio, 4);
         printf("Output [1 10 1 1]: probabilita' delle cifre da 0 a 9.\n");
         af_print_array_gen("Output MLP (probabilita)", output->valore, 4);
-        _clear_mlp(model);
+        clear_graph(model);
         input->valore = originale;
         af_release_array(esempio);
     }
@@ -165,7 +165,7 @@ static int run_mlp(int argc, char** argv){
     }
 
     if(ok && !print_mlp_examples(model, &training, PRINT_FIRST_INPUTS)) ok = 0;
-    _free_mlp(model);
+    free_graph(model);
     mnist_free(&training);
     mnist_free(&test);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -14,7 +14,7 @@ static void _clear_transformer(transformer* model){
         add_node(nodi, get_index(model->attention, i));
     for(int i = 0; i < model->mlp->length; i++)
         add_node(nodi, get_index(model->mlp, i));
-    _clear_mlp(nodi);
+    clear_graph(nodi);
     free(nodi->nodes);
     free(nodi);
 }
@@ -142,7 +142,7 @@ void _update_weights_transformer(vector* graph){
 
 void free_transformer(transformer* model){
     _clear_transformer(model);
-    _free_mlp(model->mlp);
-    _free_mlp(model->attention);
+    free_graph(model->mlp);
+    free_graph(model->attention);
     free(model);
 }
