@@ -8,17 +8,26 @@ Questo modulo calcola i gradienti della loss risalendo il grafo. La struttura de
 - [Esempio: grafo di forward della MLP](#esempio-grafo-di-forward-della-mlp)
 - [Esempio: grafo di backward della MLP](#esempio-grafo-di-backward-della-mlp)
 - [Come si usa](#come-si-usa)
-- [Limiti attuali](#limiti-attuali)
 
 ## Come leggere il grafo
 
 Nel forward, i dati scorrono dagli ingressi verso la loss. Nel backward si percorrono i collegamenti nella direzione opposta.
 
-Nel codice di `backwards_helper`, `cur_node` è il nodo visitato e `pre_node` è quello visitato subito prima, più vicino alla loss. Per i collegamenti e il significato dei campi gradiente, consulta il [README di container](../container/README.md#significato-dei-gradienti).
+Se `X` alimenta sia la proiezione `Q` sia la connessione residuale, ciascun ramo contribuisce a `dL/dX`. Per raccogliere un contributo si guarda quale operando del figlio corrisponde a `X`. Il backward somma i contributi prima di applicare la derivata locale. Nel Transformer anche le proiezioni `K` e `V` contribuiscono al gradiente dello stesso input.
 
 ## Esempio: grafo di forward della MLP
 
 L'esempio segue il [grafo della MLP classica](../tests/README.md#grafo-1-mlp-classica), con un livello nascosto e uno di uscita. `X` è l'input, `W1` e `W2` sono i pesi, `B1` e `B2` i bias, `H` l'uscita della ReLU, `P` le predizioni e `L` la loss. Per le dimensioni delle matrici, vedi le [convenzioni del progetto](../README.md#matrici-e-convenzioni).
+
+Per esempio, con due campioni e una rete `2 → 3 → 2`, puoi seguire il forward guardando la forma dopo ogni operazione.
+
+| Passaggio | Operazione | Forma del risultato |
+| --- | --- | --- |
+| Primo livello | `X × W1 + B1` | `2 × 3` |
+| Attivazione nascosta | `H = ReLU(X × W1 + B1)` | `2 × 3` |
+| Punteggi delle classi | `A2 = H × W2 + B2` | `2 × 2` |
+| Probabilità | `P = softmax(A2)` per riga | `2 × 2` |
+| Errore medio | `L = cross_entropy(P, target)` | Scalare |
 
 ## Esempio: grafo di backward della MLP
 
@@ -41,11 +50,13 @@ flowchart LR
 
 ## Come si usa
 
-`backwards(foglie, target)` riceve un `vector` di nodi finali e visita ricorsivamente i loro padri. Un esempio di costruzione del grafo, chiamata e lettura dei gradienti è nel [README di container](../container/README.md#esempio-di-utilizzo-dei-nodi).
+`backwards(foglie, target)` riceve il vettore dei nodi finali. Nel training la sola foglia passata alla funzione è la cross entropy, insieme allo stesso target usato nel forward.
 
-## Limiti attuali
+1. Il backward calcola `dL/dP` a partire da probabilità e target. La softmax combina questo gradiente con la propria Jacobiana, una matrice per riga.
+2. Ogni operazione raccoglie i contributi dei figli con `sum_child_gradients`. Per esempio, se `M2 = H × W2` riceve il gradiente `G`, salva `G × W2ᵀ` per `H` e `Hᵀ × G` per `W2`. Per un bias condiviso, il nodo bias somma i contributi sulle righe.
+3. Per stabilire l'ordine di visita, la funzione mantiene una coda separata dal vettore del chiamante. Dopo ogni operazione decrementa il contatore dei padri e ordina la coda per numero di contributi ancora attesi. Il flag `in_queue` evita inserimenti ripetuti.
+4. Alla fine della visita i contatori vengono azzerati. I gradienti restano nei nodi, dove SGD può leggerli prima della pulizia del grafo.
 
-- Il backward del prodotto usa il primo e il secondo padre nell'ordine della moltiplicazione. La propagazione ai nodi input, peso e bias fa ancora ipotesi sulla loro posizione: non è garantita per qualsiasi grafo arbitrario.
-- La somma e il calcolo del bias seguono la struttura `ingresso + bias` della MLP; non coprono ogni caso di broadcasting.
-- L'accumulo tenta di sommare contributi quando un nodo ha più figli, ma la visita ricorsiva non garantisce ancora l'ordine corretto per tutti i grafi con rami condivisi. Il supporto a DAG arbitrari e a più loss va verificato prima dell'uso.
-- I gradienti nei nodi vanno azzerati o liberati prima di ricominciare un nuovo passo; la MLP lo fa con `clear_graph`.
+Per costruire la loss e recuperare i due gradienti del prodotto in C, segui [l'esempio completo](../container/README.md#esempio-di-utilizzo-dei-nodi). L'implementazione della visita e delle derivate locali si trova in [backpropagation.c](backpropagation.c).
+
+Ogni passo di training costruisce un nuovo grafo di operazioni. Prima di ripetere il forward, i modelli rilasciano gradienti e nodi temporanei del passo precedente.

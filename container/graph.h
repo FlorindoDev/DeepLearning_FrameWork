@@ -52,7 +52,6 @@
     void add_child(node*,node*);
     void decrement_gradients_to_be_received(vector* nodes);
     int get_gradient(node* pre_node, node* cur_node, af_array* gradiente);
-    vector* find_leaf(vector* nodes, vector* leaf);
 
     node* add_op(node* left_node,node* right_node,af_array target,op);
     node* add_matmul(node*,node*,op);

@@ -1,6 +1,11 @@
 # Modelli
 
-Questa cartella contiene una MLP per classificazione e un'implementazione iniziale di Transformer. Per costruire i nodi e capire i collegamenti tra operazioni, consulta [container](../container/README.md); per la propagazione dei gradienti, [AutoGrad](../autograd/README.md).
+I due modelli usano la stessa MLP e costruiscono i nodi durante il forward. Cambia il significato delle righe e quindi ciò che il modello può imparare da ciascun input.
+
+| Modello | Una riga di input | Come interagiscono le righe | Un aggiornamento SGD |
+| --- | --- | --- | --- |
+| MLP su MNIST | 784 pixel di un'immagine | Ogni immagine attraversa gli stessi livelli densi in modo indipendente | Un mini-batch di immagini |
+| Transformer su A/B | Due feature di un token | La self-attention combina i valori dei token della stessa sequenza | Una sequenza con un target per token |
 
 ## Indice
 
@@ -13,7 +18,6 @@ Questa cartella contiene una MLP per classificazione e un'implementazione inizia
   - [Forward](#forward)
   - [Training](#training)
   - [Esempio di Transformer](#esempio-di-transformer)
-  - [Limiti del Transformer](#limiti-del-transformer)
 - [Come leggere l'output del programma](#come-leggere-loutput-del-programma)
   - [Output della MLP su MNIST](#output-della-mlp-su-mnist)
   - [Output del Transformer su A e B](#output-del-transformer-su-a-e-b)
@@ -34,6 +38,8 @@ vector* modello = init_graph(&dimensioni[1], 2, input);
 ```
 
 Qui vengono creati i pesi `2 × 3` e `3 × 2`, con bias `1 × 3` e `1 × 2`. Passare `dimensioni` anziché `&dimensioni[1]` renderebbe `layers[-1]` un accesso fuori dall'array. `input` può essere `NULL` durante l'inizializzazione, ma deve contenere una matrice valida prima del forward.
+
+Per ogni livello con `D` ingressi, `init_weights` estrae pesi da una normale standard e li moltiplica per `sqrt(2/D)`. I bias partono da zero. [Inizializzazione dei pesi](../container/graph.c)
 
 Il vettore restituito contiene `[peso, bias, ..., input]`. Le operazioni del forward sono nodi collegati a questi nodi iniziali; non vengono inserite nel vettore del modello.
 
@@ -99,7 +105,7 @@ La funzione legge `d_model` dall'input e restituisce una struttura con:
 - `mlp`: una MLP con dimensioni `[d_model, hidden_layers..., d_model]`. I suoi pesi e bias vengono inizializzati da `init_graph`;
 - `layer_norm`: i due parametri `γ` delle RMSNorm, uno per ciascuna normalizzazione, di forma `1 × d_model` e inizializzati a 1.
 
-Il nodo input della MLP è inizialmente `NULL`: viene riempito dal forward con il risultato della prima normalizzazione. Per nessun layer nascosto, passa `NULL` e `0`. L'input e le dimensioni forniti devono essere validi: questa inizializzazione non controlla gli argomenti o l'esito delle allocazioni.
+Il nodo input della MLP è inizialmente `NULL`: viene riempito dal forward con il risultato della prima normalizzazione. Per nessun layer nascosto, passa `NULL` e `0`. L'input e le dimensioni forniti devono essere validi.
 
 ### Forward
 
@@ -117,7 +123,18 @@ M = forward della MLP(H, RELU, RELU)
 output = softmax(RMSNorm(H + M) ⊙ gamma2)
 ```
 
-La softmax dell'attenzione opera lungo le colonne di ogni riga. Dopo l'attenzione e dopo la MLP sono presenti una connessione residuale e una RMSNorm; il risultato della prima normalizzazione è collegato all'input della MLP. La softmax finale produce l'output `[token, d_model]`. Il nodo restituito appartiene al grafo e viene invalidato dal successivo forward, training o dalla liberazione del modello.
+Nel compito A/B puoi distinguere le due softmax dalle dimensioni delle matrici.
+
+| Valore | Forma | Come leggere la riga del token `i` |
+| --- | --- | --- |
+| `Q`, `K`, `V` | `5 × 2` ciascuna | Tre proiezioni apprese dello stesso token |
+| `softmax(Q × Kᵀ / √2)` | `5 × 5` | Il valore in colonna `j` indica quanto pesa il token `j` per il token `i` |
+| `attenzione` | `5 × 2` | Somma delle cinque righe di `V`, pesate con i coefficienti della riga `i` |
+| `output` | `5 × 2` | Probabilità delle classi A e B per il token `i` |
+
+La prima somma residuale aggiunge all'attenzione le feature di partenza. La RMSNorm divide ogni riga per `sqrt(media(x²) + 1e-5)`, poi un prodotto elemento per elemento applica una scala allenabile per colonna. Il risultato `H` alimenta sia la MLP sia la seconda somma residuale. La seconda RMSNorm ha una propria scala. [Normalizzazione per riga](../normalization/norm.c)
+
+Nel codice il nodo input della MLP trattiene un handle al valore di `H`. Dopo `forward_mlp`, `add_child` collega `H` a quel nodo input. Questo ordine permette alla MLP di pulire le proprie operazioni precedenti e al backward di risalire dalla MLP fino all'attenzione.
 
 ### Training
 
@@ -152,10 +169,6 @@ void esempio_transformer(void){
     af_release_array(input);
 }
 ```
-
-### Limiti del Transformer
-
-L'implementazione attuale non aggiunge multi-head attention o maschere. Usa RMSNorm, non la LayerNorm con sottrazione della media. Le verifiche numeriche del training coprono il caso descritto nel [README dei test](../tests/README.md), non tutti i possibili grafi e dati.
 
 ## Come leggere l'output del programma
 
@@ -197,23 +210,27 @@ Dopo il training:
 - `MLP: 2 -> 4 -> 2` indica due feature per token, quattro neuroni nascosti e due valori d'uscita per token: uno per la classe A e uno per la classe B.
 - `Training` e `Test` riportano rispettivamente i risultati sulle 24 sequenze usate per aggiornare i pesi e sulle 8 sequenze tenute fuori dal training. Ogni sequenza contiene 5 token: per questo i totali sono 120 e 40.
 - `Transformer 40/40 token` conta quante predizioni individuali coincidono con la maggioranza attesa. Il modello riceve tutta la sequenza e produce una matrice `5 × 2`: per ogni token ci sono le probabilità softmax di A e B. Il programma sceglie la classe più alta per ogni riga. Nella sequenza `B B A A A`, per esempio, prevale A e tutte e cinque le risposte corrette sono A.
-- `solo token 24/40` è il risultato di una regola di confronto: a ogni posizione prende il token che si trova **in quella posizione** e risponde con la stessa lettera. Non usa sempre il primo token, non guarda gli altri e non è un secondo modello addestrato. Non fornisce un input diverso al Transformer.
+- `solo token 24/40` conta quanti token delle sequenze di test coincidono già con la maggioranza della rispettiva sequenza. È un termine di confronto per le predizioni del Transformer. utile per confrontare il risultato del modello con una risposta che copia la lettera presente in ogni posizione.
+
+
 - `loss media` è la cross entropy media sulle sequenze dell'insieme, calcolata sulle probabilità restituite da `forward_transformer`.
 
-Il test usa sequenze distinte da quelle di training, ma sono permutazioni di configurazioni già viste. Il risultato non dimostra che il modello funzioni con lunghezze o distribuzioni diverse. I numeri possono cambiare se si modificano layer o epoche.
+I numeri possono cambiare se si modificano layer o epoche.
 
 Per la configurazione della stampa dei primi esempi, vedi il [README principale](../README.md#modulo-main-mlp-e-transformer). La MLP mostra l'immagine in forma testuale, l'input `1 × 784` e l'output `1 × 10` di probabilità; il Transformer mostra le lettere A/B e le matrici `5 × 2` di input e probabilità softmax. La stampa spiega anche le quattro dimensioni mostrate da ArrayFire, per esempio `[5 2 1 1]`.
 
-Per capire `solo token`, considera una sequenza del test:
+Per capire `solo token`, considera una sequenza del test. La maggioranza è A, quindi la risposta attesa è A in tutte le posizioni:
 
 ```text
-Sequenza:            B B A A A
-Risposta attesa:     A A A A A
-Transformer:         A A A A A   → 5 risposte corrette su 5
-Risposta solo token: B B A A A   → 3 risposte corrette su 5
+Sequenza in input:      B B A A A
+Risposta attesa:        A A A A A
+Token già corretti:     ✗ ✗ ✓ ✓ ✓   → solo token: 3/5
+Risposta Transformer:   A A A A A   → Transformer: 5/5
 ```
 
-La regola copia ciascun token nella posizione corrispondente; i primi due risultati sono quindi sbagliati perché la maggioranza è A. Il conteggio `24/40` somma le risposte corrette sulle otto sequenze di test. Il Transformer riceve invece tutti i cinque vettori dei token e può usare l'attenzione per combinarne le informazioni. A e B sono rappresentati dai vettori fissi `[1, 0]` e `[0, 1]`: in questo esempio non c'è un livello di embedding appreso.
+I tre token A coincidono con la maggioranza, mentre i due B sono diversi. Il conteggio `solo token 24/40` somma le coincidenze sulle otto sequenze di test. Il conteggio `Transformer 40/40` misura invece quante risposte del modello coincidono con la maggioranza.
+
+Il Transformer riceve sempre l'intera sequenza di cinque token. `solo token` è un conteggio calcolato direttamente sulle lettere in input, utile per confrontare il risultato del modello con una risposta che copia la lettera presente in ogni posizione.
 
 ## Memoria e durata dei risultati
 

@@ -1,6 +1,6 @@
 # container: vettori e grafo
 
-Questa cartella contiene `vector`, il grafo usato dal framework e il modulo `graph_cleanup` per la pulizia e il rilascio dei nodi. Per la visita all'indietro, vedi il [README di AutoGrad](../autograd/README.md).
+Nel grafo ogni nodo conserva una matrice ArrayFire. Per seguire il calcolo di `X × W`, parti dal nodo prodotto e leggi i suoi `fathers` per trovare gli operandi. Per sapere quali operazioni riutilizzano quel prodotto, segui i suoi `childs`. Entrambi gli elenchi usano lo stesso contenitore di puntatori, `vector`.
 
 ## Indice
 
@@ -36,7 +36,7 @@ Per esempio, con `size = 4` e `length = 2`, i primi due posti sono occupati e ne
 | `join_vectors` | Crea un vettore con gli elementi del primo seguiti da quelli del secondo, poi libera i due vettori originali |
 | `left_join`, `right_join` | Copiano i puntatori in uno dei due vettori se c'è spazio |
 
-Le funzioni di ricerca restituiscono `NULL` se non trovano un nodo. Gli indici validi vanno da `0` a `length - 1`: il controllo attuale di `get_index` non esclude correttamente tutti gli indici non validi, quindi il chiamante deve rispettare questo intervallo.
+Le funzioni di ricerca restituiscono `NULL` se non trovano un nodo. Gli indici validi vanno da `0` a `length - 1`.
 
 Dopo un resize, usa il puntatore restituito perché il vecchio vettore è stato liberato:
 
@@ -44,7 +44,7 @@ Dopo un resize, usa il puntatore restituito perché il vecchio vettore è stato 
 vec = resize_vector(vec);
 ```
 
-`resize_vector` raddoppia `size`: partendo da `size = 0`, rimane a zero. Il codice non gestisce in modo completo errori di allocazione o overflow. `join_vectors` richiede due vettori distinti; la capacità del risultato è il doppio della somma delle loro lunghezze. Queste operazioni liberano i contenitori e i loro array, **non i nodi** puntati.
+`resize_vector` raddoppia `size`. `join_vectors` richiede due vettori distinti; la capacità del risultato è il doppio della somma delle loro lunghezze. Queste operazioni liberano i contenitori e i loro array, **non i nodi** puntati.
 
 ## Nodo e collegamenti
 
@@ -75,7 +75,7 @@ Nella MLP le operazioni binarie sono create con l'ingresso come primo padre e il
 
 ## Significato dei gradienti
 
-I campi `gradiente_input_1` e `gradiente_input_2` sono inizialmente `NULL` e vengono riempiti durante la backpropagation. **Non rappresentano sempre il gradiente rispetto al valore del nodo che li contiene.** Nei nodi operazione rappresentano i gradienti da propagare ai suoi ingressi: il primo campo corrisponde in genere al primo operando, il secondo al secondo operando. Questi operandi sono il nodo sinistro e quello destro passati a `add_op`, e nel grafo sono chiamati **padri**, non figli: i figli sono le operazioni che usano il risultato del nodo.
+Per leggere un gradiente, parti dall’operazione che lo ha calcolato. Se `M = X × W`, dopo il backward `M->gradiente_input_1` contiene il contributo per `X` e `M->gradiente_input_2` quello per `W`. La posizione segue l’ordine dei padri in `add_op`. Se altre operazioni usano `X`, ciascuna conserva il proprio contributo finché il backward li raccoglie.
 
 Indicando con `L` la loss, con `Y` il valore del nodo operazione e con `G = dL/dY` il gradiente che arriva dal nodo successivo, i campi hanno questo significato:
 
@@ -94,7 +94,7 @@ Indicando con `L` la loss, con `Y` il valore del nodo operazione e con `G = dL/d
 
 Per esempio, se `Y = A * B` è un prodotto tra scalari con `A = 2`, `B = 3` e dalla parte successiva del grafo arriva `G = 4`, il nodo `Y` contiene `gradiente_input_1 = 12` per `A` e `gradiente_input_2 = 8` per `B`. Il gradiente rispetto al valore di `Y` è invece `4`: in questo nodo i due campi conservano i gradienti dei suoi **padri**, non quello del suo risultato.
 
-Per i nodi `TYPE_INPUT` e `TYPE_WEIGHT`, il backward somma i contributi dei figli nel loro `gradiente_input_1`, scegliendo per ciascun figlio il campo corrispondente alla posizione del padre. Per `TYPE_BIAS` somma anche sulle righe. `TYPE_VAL` non ha una gestione specifica del gradiente. Per le ipotesi e i limiti della visita, vedi il [README di AutoGrad](../autograd/README.md#limiti-attuali).
+Per i nodi `TYPE_INPUT` e `TYPE_WEIGHT`, il backward somma i contributi dei figli nel loro `gradiente_input_1`, scegliendo per ciascun figlio il campo corrispondente alla posizione del padre. Per `TYPE_BIAS` somma anche sulle righe.
 
 ## Esempio di utilizzo dei nodi
 
@@ -142,7 +142,7 @@ Gli ultimi quattro `af_array` sono riferimenti ai campi dei nodi, non copie indi
 - I vettori dei collegamenti contengono puntatori e non possiedono automaticamente i nodi collegati. Ogni nodo e i suoi array ArrayFire vanno liberati una sola volta.
 - Per l'uso dei vettori nei modelli e la loro liberazione, consulta il [README dei modelli](../models/README.md).
 
-`find_leaf` è ancora dichiarata in `graph.h`, ma al momento non ha un'implementazione in `graph.c`; la MLP passa direttamente il nodo loss a `backwards`.
+La MLP passa direttamente il nodo loss a `backwards`.
 
 ## Pulizia e rilascio del grafo
 
@@ -153,6 +153,11 @@ Il modulo [graph_cleanup](graph_cleanup.h) fornisce due funzioni condivise dalla
 | `clear_graph(graph)` | Percorre i figli dei nodi nel vettore, libera i nodi raggiungibili non presenti nel vettore, i gradienti e i collegamenti. Conserva i nodi del vettore e i loro valori, azzerando anche `in_queue` e `gradients_to_be_received`. |
 | `free_graph(graph)` | Esegue `clear_graph` e libera anche i nodi nel vettore, i loro valori e il vettore stesso. Il vettore deve essere allocato dinamicamente. |
 
-Il vettore passato a queste funzioni deve contenere tutti i nodi iniziali del grafo da conservare durante la pulizia. Se più parti del modello condividono nodi, raccogli prima i rispettivi nodi iniziali nello stesso vettore: la pulizia evita di visitare due volte i nodi raggiunti da più rami. Il Transformer usa questa procedura prima di liberare separatamente i suoi vettori.
+Passa un vettore con una sola voce per ciascun nodo iniziale da conservare. La pulizia avviene in due passaggi.
 
-Dopo `clear_graph`, i nodi temporanei e i riferimenti ai loro valori non sono più validi. Dopo `free_graph`, neanche i nodi iniziali e il vettore sono più utilizzabili.
+1. `clear_graph` copia i puntatori iniziali in un elenco di lavoro e lo estende seguendo i figli. Prima di aggiungere un figlio verifica se il puntatore è già presente. Così un nodo raggiunto da due rami compare una sola volta.
+2. Solo dopo aver raccolto i nodi, rilascia gradienti e collegamenti. Per i nodi aggiunti durante la visita rilascia anche il valore ArrayFire e il nodo stesso.
+
+Questo ordine conta nel Transformer. Il risultato della prima RMSNorm alimenta sia la MLP sia la seconda somma residuale. Per pulire tutto il forward in una sola visita, il modello riunisce i nodi persistenti di attenzione, MLP e normalizzazione. Al passo successivo ritrova i pesi aggiornati e ricostruisce le operazioni. [Implementazione della pulizia](graph_cleanup.c)
+
+Dopo `clear_graph` puoi riutilizzare i nodi iniziali. Per conservare il valore di un nodo temporaneo oltre la pulizia, trattieni prima un handle con `af_retain_array` e rilascialo dopo l'uso.

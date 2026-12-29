@@ -106,28 +106,21 @@ Per eventuali dipendenze di sistema aggiuntive, consulta le [istruzioni di insta
 
 ### Configurare AF_DIR
 
-`AF_DIR` indica dove è installato ArrayFire. La cartella deve contenere `include` e una cartella per le librerie, `lib` oppure `lib64`.
-
-Il Makefile cerca il percorso in questo ordine:
-
-1. Il valore di `AF_DIR` passato al comando `make`.
-2. Il valore di `AF_DIR` definito nell'ambiente.
-3. Il valore di `AF_PATH` definito nell'ambiente.
-4. Il percorso standard: `C:/Program Files/ArrayFire/v3` su Windows; su Linux, `/opt/arrayfire` oppure `/opt/ArrayFire-3.10.0-Linux`, se presente.
-
-Se ArrayFire è installato altrove, specifica il percorso quando compili:
+Se la compilazione trova ArrayFire nel percorso standard, basta `make build`. Per un'installazione personalizzata, indica con `AF_DIR` la directory che contiene `include/arrayfire.h`.
 
 ```bash
 make build AF_DIR="/home/mario/arrayfire"
 ```
 
-Su Windows, un esempio di percorso è `D:/Librerie/ArrayFire`. `AF_LIB_DIR` indica invece la cartella delle librerie: il Makefile sceglie `lib64` se trova lì `libafcpu.so`, altrimenti usa `lib`. Puoi anche impostarla esplicitamente:
+Il valore passato a Make ha la precedenza. In sua assenza il Makefile usa, nell'ordine, la variabile d'ambiente `AF_DIR`, poi `AF_PATH`, poi il percorso standard del sistema descritto sopra.
+
+`AF_LIB_DIR` indica la directory del backend CPU. Il Makefile sceglie `lib64` se vi trova `libafcpu.so*`, altrimenti usa `lib`. Se cambi installazione dopo aver già compilato, forza il collegamento al nuovo percorso.
 
 ```bash
-make build AF_DIR="/home/mario/arrayfire" AF_LIB_DIR="/home/mario/arrayfire/lib64"
+make rebuild AF_DIR="/home/mario/arrayfire" AF_LIB_DIR="/home/mario/arrayfire/lib64"
 ```
 
-Su Windows, la cartella delle DLL deve essere presente anche nel `PATH`. Su Linux, il Makefile inserisce nell'eseguibile il percorso di `AF_LIB_DIR` per trovare le librerie a runtime. Se sposti ArrayFire, ricompila indicando il nuovo percorso con `make rebuild`.
+Su Linux l'eseguibile memorizza il percorso delle librerie. Su Windows aggiungi al `PATH` la directory delle DLL.
 
 ### Dataset MNIST
 
@@ -149,47 +142,27 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Avviando `frame_work` viene eseguito il modello scelto all'inizio di `main.c`. La MLP richiede i file MNIST; il Transformer usa il dataset di maggioranza A/B incluso nel progetto.
+`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Con la configurazione corrente, `frame_work` avvia la MLP e mostra il primo input al termine del training. Puoi cambiare modello con `MODEL_TO_RUN` in `main.c`. La MLP richiede i file MNIST; il Transformer usa il dataset di maggioranza A/B incluso nel progetto.
 
 Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
 ## Panoramica e struttura
 
-Il progetto è un framework didattico scritto in C. ArrayFire gestisce le matrici; gli altri moduli costruiscono il grafo, calcolano i gradienti e aggiornano i parametri della MLP.
+Per seguire un passo di training, parti da una cifra MNIST. Il caricatore la trasforma in 784 intensità. La MLP moltiplica queste feature per i pesi, aggiunge il bias e applica le attivazioni fino a ottenere dieci probabilità. La cross entropy usa la probabilità assegnata alla cifra corretta. Da questo scalare AutoGrad risale ai pesi e SGD li aggiorna per il batch successivo.
 
-| Percorso | Responsabilità |
+| Per seguire il passaggio | Dove leggere |
 | --- | --- |
-| [general.h](general.h) | Tipi e funzioni comuni |
-| [container](container/README.md) | Nodi del grafo e vettori di puntatori |
-| [autograd](autograd/README.md) | Backpropagation e calcolo dei gradienti |
-| [activation_functions](activation_functions/activation_function.c) | ReLU, softmax e relative derivate |
-| [loss](loss/loss.c) | Cross entropy e derivata |
-| [optimizers](optimizers/optimizer.c) | Aggiornamento dei parametri con SGD |
-| [models](models/README.md) | MLP per classificazione e Transformer a una testa |
-| [main.c](main.c), [data](data) | Scelta del modello, dati MNIST e sequenze A/B |
-| [tests](tests/README.md) | Test delle operazioni, dei grafi e dei mini-batch |
-| [Makefile](Makefile), [scripts](scripts) | Compilazione e download di ArrayFire |
-
-Il legame tra i moduli è questo:
-
-```mermaid
-flowchart TD
-    MAIN["main: dati e training"] --> MLP["MLP: costruisce la rete"]
-    MLP --> GRAPH["container: nodi e grafo"]
-    MLP --> BACK["AutoGrad: gradienti"]
-    MLP --> SGD["Optimizer: aggiorna i parametri"]
-    GRAPH --> ACT["ReLU e softmax"]
-    GRAPH --> LOSS["Cross entropy"]
-    BACK --> ACT
-    BACK --> LOSS
-    GRAPH --> AF["ArrayFire: operazioni sulle matrici"]
-    BACK --> AF
-    SGD --> AF
-```
+| Da immagini e sequenze a matrici di input e target | [MNIST](data/mnist_loader.c) e [maggioranza A/B](data/majority_ab.c) |
+| Dai parametri alle predizioni | [MLP e Transformer](models/README.md) |
+| Da un'operazione ArrayFire a un nodo con i suoi operandi | [Grafo, vettori e memoria](container/README.md) |
+| Dal valore di un nodo alla sua attivazione o normalizzazione | [ReLU e softmax](activation_functions/activation_function.c) e [RMSNorm](normalization/norm.c) |
+| Dalle probabilità alla loss e ai gradienti | [Cross entropy](loss/loss.c) e [AutoGrad](autograd/README.md) |
+| Dal gradiente al nuovo parametro | [SGD](optimizers/optimizer.c) |
+| Dalla formula al controllo numerico | [Test](tests/README.md) |
 
 ## Matrici e convenzioni
 
-Nella matrice di **input**, ogni riga è un esempio e ogni colonna è una feature. Nella matrice di **uscita**, ogni riga è ancora un esempio, mentre le colonne rappresentano le classi.
+Nella MLP, nella matrice di **input**, ogni riga è un esempio e ogni colonna è una feature. Nella matrice di **uscita**, ogni riga è ancora un esempio, mentre le colonne rappresentano le classi.
 
 Indichiamo con `N` il numero di esempi, con `D` il numero di feature, con `H` i neuroni di un livello e con `C` le classi.
 
@@ -203,6 +176,8 @@ Indichiamo con `N` il numero di esempi, con `D` il numero di feature, con `H` i 
 | `Y` | `N × C` | Target one-hot per ogni esempio |
 
 La moltiplicazione della MLP è sempre scritta **`input * peso`**: l'input è a sinistra e il peso è a destra.
+
+Nel Transformer un input contiene una sequenza intera. Con cinque token A/B, `X` ha forma `5 × 2`. La matrice di attenzione è `5 × 5` perché ogni token assegna un peso a ciascuno dei cinque token. L’uscita torna a `5 × 2`, una distribuzione sulle classi A e B per posizione.
 
 ### Come preparare un input per ArrayFire
 
@@ -239,11 +214,13 @@ In generale, l'elemento di riga `r` e colonna `c` si trova nel buffer all'indice
 
 ## Modulo container: grafo e vettori
 
-Il [README di container](container/README.md) descrive i vettori, i nodi, i collegamenti e il significato dei campi gradiente.
+Ogni chiamata a `add_op` calcola il risultato e registra chi lo ha prodotto. Per `X × W` il nuovo nodo contiene la matrice prodotto e due puntatori ordinati, prima a `X` e poi a `W`. È questa traccia del forward che il backward percorre per calcolare le derivate. [Struttura ed esempio in C](container/README.md)
 
 ## Modulo AutoGrad: backpropagation
 
-Il [README di AutoGrad](autograd/README.md) illustra la visita del grafo, l'uso del backward e i suoi limiti.
+Il forward costruisce il grafo mentre calcola i valori. Il backward parte dalla loss, raccoglie i contributi dei rami che usano ciascun valore e calcola i gradienti per i suoi operandi. SGD usa poi i gradienti dei parametri per aggiornare il modello.
+
+Il [README di AutoGrad](autograd/README.md) illustra la visita del grafo e l'uso del backward.
 
 ## Modulo activation_functions
 
@@ -275,7 +252,7 @@ L = -\frac{1}{N}\sum_{n=1}^{N}\sum_{c=1}^{C}Y_{n,c}\log(P_{n,c})
 | `cross_entropy(P, Y)` | Loss scalare media sul batch |
 | `cross_entropy_derivative(P, Y)` | Gradiente rispetto a `P`: `-Y / (N * P)` |
 
-Il fattore `1 / N` è già nella derivata. La loss limita le probabilità prima del logaritmo; la derivata usa invece le probabilità originali, che devono essere positive. Le funzioni lasciano validi gli input e restituiscono nuovi array da rilasciare.
+Il fattore `1 / N` è già nella derivata. La loss limita le probabilità all’intervallo `[1e-12, 1]` prima del logaritmo. Le funzioni lasciano validi gli input e restituiscono nuovi array da rilasciare.
 
 ## Modulo optimizers
 
@@ -295,7 +272,7 @@ sgd(&parametro->valore, parametro->gradiente_input_1, 0.01);
 
 ## Modulo models
 
-Il modulo [models](models/README.md) contiene una MLP per classificazione e un'implementazione iniziale di Transformer, entrambe con forward e training. Il README dedicato descrive le funzioni, le dimensioni, la gestione della memoria, gli esempi d'uso e i limiti attuali.
+Il modulo [models](models/README.md) contiene una MLP per classificazione e un'implementazione iniziale di Transformer, entrambe con forward e training. Il README dedicato descrive le funzioni, le dimensioni, la gestione della memoria e gli esempi d'uso.
 
 ## Modulo main: MLP e Transformer
 
@@ -310,7 +287,7 @@ All'inizio di [main.c](main.c) cambia `MODEL_TO_RUN` e ricompila per scegliere:
 Per stampare a fine training i primi input di training e le rispettive matrici di output, modifica anche questa impostazione in `main.c` e ricompila:
 
 ```c
-#define PRINT_FIRST_INPUTS 3
+#define PRINT_FIRST_INPUTS 1
 ```
 
 Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più esempi di quelli disponibili, vengono mostrati tutti quelli presenti. Con `MODEL_ENTRAMBI` l'impostazione si applica a ciascun modello.
@@ -319,7 +296,7 @@ Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più es
 
 Il dataset in [majority_ab.c](data/majority_ab.c) genera tutte le 32 sequenze di cinque token A/B. Ogni token è rappresentato da due feature: `A = [1, 0]`, `B = [0, 1]`. Per ogni posizione il target indica la maggioranza dell'intera sequenza: `[1, 0]` se prevale A, `[0, 1]` se prevale B. Per esempio, un token B deve produrre A in `A A A A B`, ma B in `A A B B B`: guardare solo il token corrente non basta.
 
-Il training usa 24 sequenze e il test usa le altre 8, senza ripetere una sequenza tra i due insiemi. Entrambi sono bilanciati tra maggioranza A e maggioranza B. Il test comprende i casi vicini alla soglia, con due o tre B: sono combinazioni non viste, ma permutazioni di configurazioni presenti nel training. Non misurano quindi la generalizzazione a conteggi o lunghezze nuove.
+Il training usa 24 sequenze e il test usa le altre 8, senza ripetere una sequenza tra i due insiemi. Entrambi sono bilanciati tra maggioranza A e maggioranza B. Il test comprende i casi vicini alla soglia, con due o tre B.
 
 Il programma inizializza una MLP interna con i layer indicati in `TRANSFORMER_HIDDEN_LAYERS` all'inizio di `main.c`: inizialmente `{4}`, cioè un layer nascosto da 4 neuroni. Per esempio, `{8, 4}` crea due layer nascosti; l'input e l'output restano di dimensione 2. Il seed è fissato per riprodurre l'esperimento.
 
@@ -354,11 +331,11 @@ make build
 
 Gli argomenti sono numeri positivi in quest'ordine: `epoche`, `batch_size`, `esempi_train`, `esempi_test` e, facoltativamente, una o più dimensioni dei layer nascosti.
 
-Per una prova veloce su Linux:
+Per verificare su Linux caricamento, training e valutazione con quattro esempi per insieme:
 
 ```bash
-./frame_work 5 2 60000 10000
-./frame_work 5 2 60000 10000 8 4
+./frame_work 1 2 4 4
+./frame_work 1 2 4 4 8 4
 ```
 
 Su Windows, da PowerShell, usa gli stessi argomenti con l'eseguibile Windows:
@@ -396,4 +373,28 @@ Su Linux il collegamento usa il backend CPU di ArrayFire e `-lm`. I download son
 
 ## Memoria e limiti attuali
 
-Consulta i README di [container](container/README.md#costruzione-e-memoria), [AutoGrad](autograd/README.md#limiti-attuali) e [models](models/README.md#memoria-e-durata-dei-risultati) per la gestione della memoria e i limiti dei rispettivi moduli.
+Per la durata dei risultati e la liberazione dei nodi, consulta le sezioni sulla memoria di [container](container/README.md#costruzione-e-memoria) e [models](models/README.md#memoria-e-durata-dei-risultati).
+
+### AutoGrad e grafo
+
+- La riduzione del gradiente di un parametro condiviso sulle righe è esplicita per `TYPE_BIAS`, usato per i bias della MLP e le scale della RMSNorm. Per altre forme di broadcasting occorre verificare sia le dimensioni sia i valori dei gradienti. `TYPE_VAL` non ha una gestione specifica del gradiente.
+- Le operazioni vengono ricostruite a ogni passo di training. Prima del nuovo forward i modelli rilasciano i gradienti e i nodi temporanei precedenti. Questo comporta il costo di ricreare il grafo a ogni passo.
+- La cross entropy limita le probabilità all'intervallo `[1e-12, 1]` nel forward, mentre la derivata usa quelle originali, che devono essere positive.
+
+### Container e gestione degli errori
+
+- `get_index` non esclude correttamente tutti gli indici non validi. Il chiamante deve usare indici tra `0` e `length - 1`.
+- `add_node` non ridimensiona il vettore e non segnala quando è pieno. `resize_vector` raddoppia la capacità, quindi una capacità iniziale pari a zero rimane zero.
+- La gestione degli errori di allocazione e degli overflow non è completa. In particolare, `init_transformer_graph` presuppone input e dimensioni validi e non controlla l'esito delle allocazioni.
+
+### Modelli e dati
+
+- Il Transformer usa una sola testa di self-attention e non implementa maschere o multi-head attention. Usa RMSNorm senza sottrazione della media. Nell'esempio A/B i token sono rappresentati da vettori fissi, senza embedding appreso.
+- Nell'implementazione attuale, `d_model` è sia il numero di feature per token in ingresso sia il numero di valori in uscita per token. Nell'esempio di classificazione, ogni valore in uscita corrisponde a una classe, quindi anche il numero di classi deve coincidere con `d_model`. Le due somme residuali richiedono matrici compatibili con `[token, d_model]`.
+- L'esempio A/B usa 24 sequenze per il training e 8 distinte per il test. Le sequenze di test sono permutazioni di configurazioni già presenti nel training, quindi il risultato non misura la generalizzazione a conteggi, lunghezze o distribuzioni nuove.
+- I cicli di training percorrono gli esempi e le sequenze nello stesso ordine a ogni epoca. Il programma MNIST carica l'intero input e il target in memoria.
+
+### Copertura dei test
+
+- I [test](tests/README.md) coprono le forme, i grafi e i dati descritti nei rispettivi esempi. Non verificano tutti i grafi arbitrari, le forme di broadcasting o gli errori ArrayFire.
+- I test di divisione e trasposta usano operandi della stessa forma dopo la trasposta. Il grafo RMSNorm con parametro allenabile usa `add_activation`, mentre il percorso `add_op(..., OP_RMSNORM)` è esercitato nei test del Transformer.

@@ -1,8 +1,6 @@
 # Test del framework
 
-Questi test controllano le operazioni, i grafi e il training a mini-batch. Non richiedono il dataset MNIST: usano matrici piccole con valori noti.
-
-Per inizializzare e usare MLP e Transformer, consulta il [README dei modelli](../models/README.md).
+La suite usa piccole matrici con valori fissati per controllare tre passaggi del training. Il **forward** deve produrre i valori attesi, il **backward** deve restituire la derivata della loss rispetto a ciascun parametro e **SGD** deve applicare quel gradiente al parametro giusto. Per eseguire i test bastano il progetto e ArrayFire. I dati degli esempi vengono costruiti in memoria.
 
 ## Indice
 
@@ -27,6 +25,12 @@ make test
 
 Il comando compila ed esegue `framework_tests`. La console raggruppa i test per categoria e mostra i singoli controlli riusciti, con le dimensioni delle matrici e, per i grafi MLP, gli errori massimi dei gradienti. Al primo errore il programma mostra il controllo fallito e termina con un codice diverso da zero. Serve ArrayFire, come per il resto del progetto.
 
+### Come leggere un controllo del gradiente
+
+Prendi un solo elemento `w` di una matrice dei pesi. Il test esegue il calcolo di riferimento con `w + ε` e con `w - ε`, lasciando fissi gli altri elementi. Il rapporto `(L(w + ε) - L(w - ε)) / (2ε)` approssima la derivata rispetto a quel peso. Il test confronta il numero ottenuto con l'elemento corrispondente del gradiente di AutoGrad. Nei test di divisione e trasposta la quantità scalare da derivare è una somma pesata delle uscite.
+
+Per seguire un caso completo, parti dal grafo 1. Il grafo 2 riusa la stessa attivazione in due rami e verifica che il backward ne sommi i contributi. I grafi 6 e 8 applicano lo stesso controllo a un modello con attenzione e connessioni residuali.
+
 ## Grafo 1: MLP classica
 
 Il primo grafo rappresenta una rete `2 → 2 → 2`: due feature in input, due neuroni nascosti e due classi. Le frecce vanno dall'operando all'operazione; la loss usa anche il target.
@@ -48,9 +52,6 @@ flowchart LR
 ```
 
 ## Grafo 2: rami condivisi
-
-> [!NOTE]
-> Questo è un esempio di grafo con un ramo condiviso, non una garanzia per qualsiasi grafo arbitrario.
 
 Il secondo grafo usa la stessa attivazione `H` in due prodotti diversi. I risultati dei due rami vengono sommati prima della softmax. Il test controlla che i contributi di entrambi i rami arrivino a `H`, al primo livello e all'input.
 
@@ -116,7 +117,7 @@ flowchart LR
 
 ## Grafo 6: Transformer
 
-Il test originario usa due token, due feature e pesi fissati. Il diagramma mostra l'architettura precedente all'aggiunta delle connessioni residuali e delle normalizzazioni; il grafo aggiornato è descritto nel grafo 8. La MLP illustrata non ha layer nascosti e termina con softmax; durante il training si aggiunge la cross entropy.
+Il test usa due token, due feature e pesi fissati. La MLP di questo esempio ha un solo strato affine. Le due somme residuali riportano nel grafo rispettivamente l’input originale e l’ingresso della MLP.
 
 ```mermaid
 flowchart LR
@@ -134,12 +135,19 @@ flowchart LR
     D --> P["softmax"]
     P --> A["attenzione = P × V"]
     V --> A
-    A --> I["input MLP"]
+    A --> R1["somma residuale"]
+    X --> R1
+    R1 --> N1["RMSNorm"] --> I["× gamma attenzione"]
+    G1["gamma attenzione"] --> I
     I --> M["input MLP × peso"]
     WM["peso MLP"] --> M
     M --> B["+ bias"]
     BM["bias MLP"] --> B
-    B --> PS["softmax: output"]
+    B --> F["ReLU"] --> R2["somma residuale"]
+    I --> R2
+    R2 --> N2["RMSNorm"] --> H2["× gamma MLP"]
+    G2["gamma MLP"] --> H2
+    H2 --> PS["softmax: output"]
     PS --> L["cross entropy"]
     T["target"] -. "argomento della loss" .-> L
 ```
@@ -221,13 +229,11 @@ Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `
 
 Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza assoluta è `2e-6` per i grafi MLP e `1e-6` per divisione e trasposta. Nei grafi MLP il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
 
-I test verificano i casi descritti, non tutte le forme, tutti i grafi possibili o la gestione di ogni errore di ArrayFire.
-
-Il test del Transformer usa due token e due feature con valori fissati. Nel caso senza layer nascosti confronta i gradienti di input, `W_q`, `W_k`, `W_v`, peso e bias della MLP con differenze finite, verifica gli aggiornamenti SGD e che due passi riducano la loss. Un secondo caso verifica gradienti e aggiornamenti della MLP con un layer nascosto.
+Nel Transformer senza layer nascosti la suite verifica anche che due passi SGD riducano la loss sui dati fissati.
 
 Il test del ciclo confronta due epoche con chiamate manuali a `train_transformer`, verifica il ripristino dell'input e controlla che l'esempio con seed fissato classifichi le quattro sequenze A/B dopo 1000 epoche.
 
-Un ulteriore test controlla le 32 sequenze di cinque token, la separazione tra le 24 di training e le 8 di test e il bilanciamento delle classi. Con seed fissato allena il modello e verifica le predizioni sulle sequenze di test, confrontandole con la baseline che guarda soltanto il token corrente. Le sequenze di test sono permutazioni di configurazioni già presenti nel training.
+Un ulteriore test controlla le 32 sequenze di cinque token, la separazione tra le 24 di training e le 8 di test e il bilanciamento delle classi. Con seed fissato allena il modello e verifica le predizioni sulle sequenze di test, confrontandole con la baseline che guarda soltanto il token corrente.
 
 Per il significato della baseline, vedi il [README dei modelli](../models/README.md#output-del-transformer-su-a-e-b).
 
