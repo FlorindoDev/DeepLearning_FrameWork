@@ -2,6 +2,17 @@
 #include <math.h>
 #include <stdio.h>
 
+static void backwards_with_seed(node* output, node* seed){
+    node* children[] = {seed};
+    vector seed_childs = {.nodes = children, .size = 1, .length = 1};
+    vector* previous_childs = output->childs;
+    output->childs = &seed_childs;
+    node* roots[] = {output};
+    vector queue = {.nodes = roots, .size = 1, .length = 1};
+    backwards(&queue, NULL);
+    output->childs = previous_childs;
+}
+
 void test_shared_graph(void){
     test_begin("Grafo condiviso: struttura e forward");
     graph_data data = graph_default_data();
@@ -67,7 +78,7 @@ static void check_division_transpose(void){
     node* seed_parents[] = {division};
     vector seed_fathers = {.nodes = seed_parents, .size = 1, .length = 1};
     node seed = {.gradiente_input_1 = test_array(upstream, 3, 2), .fathers = &seed_fathers};
-    backwards_helper(division, &seed, NULL);
+    backwards_with_seed(division, &seed);
     test_array_close(division->gradiente_input_1, grad_left, 3, 2, "divisione: gradiente primo padre");
     test_array_close(division->gradiente_input_2, grad_right, 3, 2, "divisione: gradiente secondo padre");
 
@@ -163,7 +174,7 @@ static void check_complex_division_transpose(void){
     node* seed_parents[] = {output};
     vector seed_fathers = {.nodes = seed_parents, .size = 1, .length = 1};
     node seed = {.gradiente_input_1 = test_array(upstream, 3, 2), .fathers = &seed_fathers};
-    backwards_helper(output, &seed, NULL);
+    backwards_with_seed(output, &seed);
     test_array_close(na->gradiente_input_1, grad_a, 3, 2, "gradiente A: differenze finite");
     test_array_close(nb->gradiente_input_1, grad_b, 2, 2, "gradiente B: differenze finite");
     test_array_close(nx->gradiente_input_1, grad_x, 2, 3, "gradiente X: differenze finite");
@@ -173,6 +184,33 @@ static void check_complex_division_transpose(void){
 }
 
 void test_division_transpose_graphs(void){
+    test_begin("Prodotto elemento per elemento");
+    const double a[] = {2, -3, 4, 5};
+    const double b[] = {1, 2, -1, 3};
+    const double upstream[] = {0.5, 1, -2, 0.25};
+    const double expected[] = {2, -6, -4, 15};
+    const double grad_a[] = {0.5, 2, 2, 0.75};
+    const double grad_b[] = {1, -3, -8, 1.25};
+    for(int reverse = 0; reverse < 2; reverse++){
+        vector* graph = create_vector(2);
+        node* left = create_val(test_array(a, 2, 2), reverse == 1 ? TYPE_WEIGHT : TYPE_INPUT);
+        node* right = create_val(test_array(b, 2, 2), reverse == 1 ? TYPE_INPUT : TYPE_WEIGHT);
+        add_node(graph, left);
+        add_node(graph, right);
+        node* product = add_op(left, right, NULL, OP_MUL);
+        test_assert(product && product->valore, "creazione prodotto elemento per elemento");
+        test_array_close(product->valore, expected, 2, 2, "forward: prodotto elemento per elemento");
+        node* seed_parents[] = {product};
+        vector seed_fathers = {.nodes = seed_parents, .size = 1, .length = 1};
+        node seed = {.gradiente_input_1 = test_array(upstream, 2, 2), .fathers = &seed_fathers};
+        backwards_with_seed(product, &seed);
+        test_array_close(left->gradiente_input_1, grad_a, 2, 2, "gradiente primo fattore");
+        test_array_close(right->gradiente_input_1, grad_b, 2, 2, "gradiente secondo fattore");
+        af_release_array(seed.gradiente_input_1);
+        _free_mlp(graph);
+    }
+    test_pass("Valori e gradienti verificati per entrambi gli ingressi.");
+
     test_begin("Divisione con trasposta al numeratore");
     check_division_transpose();
     test_pass("Valori e gradienti verificati su matrici non quadrate.");
@@ -236,7 +274,7 @@ void test_nested_division_graph(void){
     node* seed_parents[] = {output};
     vector seed_fathers = {.nodes = seed_parents, .size = 1, .length = 1};
     node seed = {.gradiente_input_1 = test_array(upstream, 2, 2), .fathers = &seed_fathers};
-    backwards_helper(output, &seed, NULL);
+    backwards_with_seed(output, &seed);
     test_array_close(numerator->gradiente_input_1, grad_a, 2, 2, "gradiente numeratore: differenze finite");
     test_array_close(input->gradiente_input_1, grad_x, 2, 2, "gradiente input prodotto: differenze finite");
     test_array_close(weight->gradiente_input_1, grad_w, 2, 2, "gradiente peso prodotto: differenze finite");

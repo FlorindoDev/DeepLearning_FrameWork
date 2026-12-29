@@ -4,7 +4,7 @@
 #include "../models/MLP/MLP.h"
 
 #define TEST_TOLERANCE 1e-6
-#define TEST_TOTAL 17
+#define TEST_TOTAL 19
 
 void test_category(const char* name);
 void test_micro(const char* detail);

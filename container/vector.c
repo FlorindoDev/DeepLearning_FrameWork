@@ -54,6 +54,26 @@ void add_node(vector* vec, node* node){
 
 }
 
+void quicksort(vector* vec, int left, int right){
+    if(left >= right) return;
+
+    int i = left, j = right;
+    int pivot = vec->nodes[left + (right - left) / 2]->gradients_to_be_received;
+    while(i <= j){
+        while(vec->nodes[i]->gradients_to_be_received < pivot) i++;
+        while(vec->nodes[j]->gradients_to_be_received > pivot) j--;
+        if(i <= j){
+            node* temp = vec->nodes[i];
+            vec->nodes[i] = vec->nodes[j];
+            vec->nodes[j] = temp;
+            i++;
+            j--;
+        }
+    }
+    if(left < j) quicksort(vec, left, j);
+    if(i < right) quicksort(vec, i, right);
+}
+
 /*
 ################################################################
 # ACCESSO AI NODI                                              #
@@ -77,6 +97,17 @@ node* head(vector* vec){
 
     return NULL;
 
+}
+
+node* pop_head(vector* vec){
+    if(vec->length == 0) return NULL;
+
+    node* first = vec->nodes[0];
+    for(int i = 1; i < vec->length; i++)
+        vec->nodes[i - 1] = vec->nodes[i];
+    vec->length--;
+    vec->nodes[vec->length] = NULL;
+    return first;
 }
 
 node* first_different(vector* vec, node* excluded){

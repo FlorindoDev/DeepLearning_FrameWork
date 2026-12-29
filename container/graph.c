@@ -54,6 +54,12 @@ void init_node(node* nodo, af_array valore,
     nodo->tipo = tipo;
     nodo->childs = childs;
     nodo->fathers = fathers;
+    nodo->in_queue = 0;
+    if(childs != NULL)
+        nodo->gradients_to_be_received = childs->length - 1;
+    else
+        nodo->gradients_to_be_received =  0;
+
 }
 
 
@@ -85,6 +91,24 @@ void add_child(node* father,node* child){
 
     add_node(father->childs, child);
     add_node(child->fathers, father);
+    father->gradients_to_be_received++;
+}
+
+void decrement_gradients_to_be_received(vector* nodes){
+    for(int i = 0; i < nodes->length; i++)
+        nodes->nodes[i]->gradients_to_be_received--;
+}
+
+int get_gradient(node* pre_node, node* cur_node, af_array* gradiente){
+    if(get_index(pre_node->fathers, 0) == cur_node)
+        *gradiente = pre_node->gradiente_input_1 != NULL ? pre_node->gradiente_input_1 : pre_node->gradiente_input_2;
+
+    else if(get_index(pre_node->fathers, 1) == cur_node)
+        *gradiente = pre_node->gradiente_input_2 != NULL ? pre_node->gradiente_input_2 : pre_node->gradiente_input_1;
+
+    else return 0;
+
+    return 1;
 }
 
 /*
@@ -98,6 +122,8 @@ node* add_op(node* left_node,node* right_node, af_array target,op op){
     switch (op){
     case OP_MATMUL:
         return add_matmul(left_node,right_node,op);
+    case OP_MUL:
+        return add_mul(left_node,right_node,op);
     case OP_SUM:
         return add_sum(left_node,right_node,op);
     case OP_DIV:
@@ -106,6 +132,8 @@ node* add_op(node* left_node,node* right_node, af_array target,op op){
         return add_transpose(left_node,op);
     case OP_RELU:
         return add_activation(left_node,relu,op);
+    case OP_RMSNORM:
+        return add_rms_norm(left_node,right_node,op);
     case OP_SOFTMAX:
         return add_softmax(left_node,op);
     case OP_CROSS_ENTROPY:
@@ -129,6 +157,17 @@ node* add_matmul(node* left_node,node* right_node,op op){
     }
 
     af_matmul(&A,left_node->valore,right_node->valore,AF_MAT_NONE,AF_MAT_NONE);
+
+    node* node = alloc_node(TYPE_OP);
+    init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
+    add_child(left_node,node);
+    add_child(right_node,node);
+    return node;
+}
+
+node* add_mul(node* left_node,node* right_node,op op){
+    af_array A = 0;
+    af_mul(&A, left_node->valore, right_node->valore, true);
 
     node* node = alloc_node(TYPE_OP);
     init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
@@ -180,6 +219,11 @@ node* add_activation(node* input_node, af_array (*fun)(af_array),op op){
     init_node(node,A,NULL,NULL,op,TYPE_OP,NULL,NULL);
     add_child(input_node,node);
     return node;
+}
+
+node* add_rms_norm(node* to_norm,node* gamma,op op){
+    node* normalizzato = add_activation(to_norm, rms_norm, op);
+    return add_mul(normalizzato, gamma, OP_MUL);
 }
 
 node* add_softmax(node* input_node,op op){

@@ -4,6 +4,39 @@
 #include <stdio.h>
 
 void test_operations(void){
+    test_begin("RMSNorm");
+    const double tokens[] = {3, 0, 1, -4, 0, 1};
+    const double expected_norm[] = {3 / sqrt(12.5 + 1e-5), 0, 1 / sqrt(1 + 1e-5),
+                                    -4 / sqrt(12.5 + 1e-5), 0, 1 / sqrt(1 + 1e-5)};
+    af_array token_array = test_array(tokens, 3, 2);
+    af_array normalized = rms_norm(token_array);
+    test_assert(normalized != NULL, "creazione RMSNorm");
+    test_array_close(normalized, expected_norm, 3, 2, "RMSNorm per token");
+    test_array_close(token_array, tokens, 3, 2, "input RMSNorm invariato");
+    af_array rms_jacobian = rms_norm_derivative(token_array);
+    test_assert(rms_jacobian != NULL, "creazione Jacobiana RMSNorm");
+    dim_t rms_dims[4];
+    test_assert(af_get_dims(&rms_dims[0], &rms_dims[1], &rms_dims[2], &rms_dims[3], rms_jacobian) == AF_SUCCESS &&
+                rms_dims[0] == 3 && rms_dims[1] == 2 && rms_dims[2] == 2 && rms_dims[3] == 1,
+                "forma Jacobiana RMSNorm");
+    double rms_values[12];
+    test_assert(af_get_data_ptr(rms_values, rms_jacobian) == AF_SUCCESS, "lettura Jacobiana RMSNorm");
+    const double h = 1e-7;
+    for(int n = 0; n < 3; n++) for(int i = 0; i < 2; i++) for(int j = 0; j < 2; j++){
+        double plus[] = {tokens[n], tokens[n + 3]};
+        double minus[] = {tokens[n], tokens[n + 3]};
+        plus[j] += h;
+        minus[j] -= h;
+        double yp = plus[i] / sqrt((plus[0]*plus[0] + plus[1]*plus[1])/2 + 1e-5);
+        double ym = minus[i] / sqrt((minus[0]*minus[0] + minus[1]*minus[1])/2 + 1e-5);
+        test_close(rms_values[n + 3*i + 6*j], (yp - ym)/(2*h), 1e-6, "Jacobiana RMSNorm");
+    }
+    test_micro("Jacobiana RMSNorm: differenze finite per tutti i token");
+    af_release_array(rms_jacobian);
+    af_release_array(normalized);
+    af_release_array(token_array);
+    test_pass("Righe distinte, valori negativi e token nullo.");
+
     test_begin("ReLU e derivata");
     const double values[] = {-2, 0, 1, 3};
     const double expected_relu[] = {0, 0, 1, 3};

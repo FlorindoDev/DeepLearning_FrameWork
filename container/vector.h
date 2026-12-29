@@ -25,7 +25,11 @@
     # INSERIMENTO DEI NODI                                         #
     ################################################################
     */
+
     void add_node(vector* vec, node* node);
+
+    //ordina secondo il numero di gradienti che deve ancora ricevere
+    void quicksort(vector* vec, int left, int right);
 
     /*
     ################################################################
@@ -34,6 +38,7 @@
     */
     int isEmpty(vector* vec);
     node* head(vector* vec);
+    node* pop_head(vector* vec);
     node* get_index(vector* vec, int index);
     node* first_different(vector* vec, node* excluded);
     node* find_by_type(vector* vec, int type);

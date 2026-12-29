@@ -48,6 +48,8 @@ void _clear_mlp(vector* graph){
         _free_vector(corrente->fathers);
         corrente->childs = NULL;
         corrente->fathers = NULL;
+        corrente->in_queue = 0;
+        corrente->gradients_to_be_received = 0;
         if(i >= graph->length){
             if(corrente->valore != NULL) af_release_array(corrente->valore);
             free(corrente);

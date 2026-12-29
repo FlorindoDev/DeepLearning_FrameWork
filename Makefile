@@ -29,11 +29,11 @@ TEST_TARGET = framework_tests
 TEST_COMMAND = ./$(TEST_TARGET)
 endif
 
-LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c \
+LIB_SOURCES = container/graph.c container/vector.c autograd/backpropagation.c normalization/norm.c \
               activation_functions/activation_function.c loss/loss.c \
               models/MLP/MLP.c models/Transformer/Transformer.c optimizers/optimizer.c
 
-LIB_HEADERS = $(wildcard container/*.h autograd/*.h activation_functions/*.h loss/*.h models/MLP/*.h models/Transformer/*.h optimizers/*.h) general.h
+LIB_HEADERS = $(wildcard container/*.h autograd/*.h normalization/*.h activation_functions/*.h loss/*.h models/MLP/*.h models/Transformer/*.h optimizers/*.h) general.h
 DATA_SOURCES = data/mnist_loader.c data/contains_b.c data/majority_ab.c
 DATA_HEADERS = $(wildcard data/*.h)
 
