@@ -147,7 +147,7 @@ flowchart LR
     I --> R2
     R2 --> N2["RMSNorm"] --> H2["× gamma MLP"]
     G2["gamma MLP"] --> H2
-    H2 --> PS["softmax: output"]
+    H2 --> PROJ["proiezione finale: × Wout + bias"] --> PS["softmax: output"]
     PS --> L["cross entropy"]
     T["target"] -. "argomento della loss" .-> L
 ```
@@ -178,7 +178,7 @@ Il test confronta la loss con un calcolo indipendente in C e verifica tramite di
 
 ## Grafo 8: Transformer con post-norm
 
-Il test usa due token, due feature e una MLP con un layer nascosto di tre neuroni. Le due RMSNorm hanno parametri `γ` distinti, entrambi di forma `1 × 2`.
+Il test usa due token, due feature e una MLP con un layer nascosto di tre neuroni. Dopo la seconda RMSNorm, la proiezione `Z × W_o + b_o` produce tre punteggi per token. La softmax e il target hanno quindi forma `2 × 3`. Le due RMSNorm hanno parametri `γ` distinti, entrambi di forma `1 × 2`.
 
 ```mermaid
 flowchart LR
@@ -205,12 +205,16 @@ flowchart LR
     O --> R2
     R2 --> N2["RMSNorm × γ2"]
     G2["γ2: 1×2"] --> N2
-    N2 --> P["softmax"]
+    N2 --> PROJ["proiezione: N2 × W_o"]
+    WO["W_o: 2×3"] --> PROJ
+    PROJ --> BOUT["+ b_o"]
+    BO["b_o: 1×3"] --> BOUT
+    BOUT --> P["softmax"]
     P --> L["cross entropy"]
     Y["target"] -. "argomento della loss" .-> L
 ```
 
-Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `Wk`, `Wv`, dei pesi e bias della MLP e di entrambi i `γ`. Le differenze finite sono calcolate sulla loss del forward completo, perturbando un elemento alla volta.
+Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `Wk`, `Wv`, dei pesi e bias della MLP, della proiezione finale `W_o` e `b_o` e di entrambi i `γ`. Il test verifica anche che SGD aggiorni sia `W_o` sia `b_o`. Le differenze finite sono calcolate sulla loss del forward completo, perturbando un elemento alla volta.
 
 ## Cosa viene controllato
 
@@ -222,7 +226,7 @@ Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `
 | Divisione e trasposta | Forward, gradienti locali e gradienti degli ingressi confrontati con differenze finite, per entrambi gli ordini dei padri |
 | Operazioni annidate | Divisione per un prodotto e gradienti di tutti e tre gli ingressi confrontati con differenze finite |
 | Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD, ciclo sulle sequenze A/B e maggioranza su train/test separati |
-| Transformer post-norm | Gradienti dell'input, dell'attenzione, della MLP e di entrambi i `γ` confrontati con differenze finite sul grafo completo |
+| Transformer post-norm | Gradienti dell'input, dell'attenzione, della MLP, di entrambi i `γ` e di `W_o` e `b_o` confrontati con differenze finite sul grafo completo |
 | RMSNorm | Loss e gradienti del grafo con due token e parametro allenabile confrontati con calcoli indipendenti e differenze finite |
 | Funzioni singole | ReLU e derivata, softmax e Jacobiana, RMSNorm e Jacobiana, cross entropy e derivata, aggiornamento SGD |
 | Mini-batch | Confronto con chiamate manuali a `train_mlp`, batch finale parziale, batch più grande del dataset e zero epoche |
@@ -235,7 +239,7 @@ Il test del ciclo confronta due epoche con chiamate manuali a `train_transformer
 
 Un ulteriore test controlla le 32 sequenze di cinque token, la separazione tra le 24 di training e le 8 di test e il bilanciamento delle classi. Con seed fissato allena il modello e verifica le predizioni sulle sequenze di test, confrontandole con la baseline che guarda soltanto il token corrente.
 
-Per il significato della baseline, vedi il [README dei modelli](../models/README.md#output-del-transformer-su-a-e-b).
+Per misurare l’accuratezza sulle cifre, il programma principale esegue un esperimento separato con le patch MNIST. I comandi e i quattro confronti sono nel [README principale](../README.md#transformer-su-patch-mnist).
 
 ## File dei test
 

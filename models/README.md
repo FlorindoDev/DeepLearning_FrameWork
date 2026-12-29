@@ -5,7 +5,7 @@ I due modelli usano la stessa MLP e costruiscono i nodi durante il forward. Camb
 | Modello | Una riga di input | Come interagiscono le righe | Un aggiornamento SGD |
 | --- | --- | --- | --- |
 | MLP su MNIST | 784 pixel di un'immagine | Ogni immagine attraversa gli stessi livelli densi in modo indipendente | Un mini-batch di immagini |
-| Transformer su A/B | Due feature di un token | La self-attention combina i valori dei token della stessa sequenza | Una sequenza con un target per token |
+| Transformer su MNIST | 49 pixel e la posizione di una patch | La self-attention combina i valori delle patch della stessa immagine | Un’immagine con un target per patch |
 
 ## Indice
 
@@ -20,7 +20,7 @@ I due modelli usano la stessa MLP e costruiscono i nodi durante il forward. Camb
   - [Esempio di Transformer](#esempio-di-transformer)
 - [Come leggere l'output del programma](#come-leggere-loutput-del-programma)
   - [Output della MLP su MNIST](#output-della-mlp-su-mnist)
-  - [Output del Transformer su A e B](#output-del-transformer-su-a-e-b)
+  - [Output del Transformer su MNIST](#output-del-transformer-su-mnist)
 - [Memoria e durata dei risultati](#memoria-e-durata-dei-risultati)
 - [Test e moduli collegati](#test-e-moduli-collegati)
 
@@ -61,32 +61,6 @@ La pulizia e la liberazione del grafo sono fornite dal modulo condiviso [graph_c
 
 Per `train_loop`, input e target devono avere lo stesso numero di righe; il target contiene le classi e `batch_size` deve essere positivo. Le righe percorrono il dataset nello stesso ordine a ogni epoca.
 
-### Esempio di MLP
-
-L'esempio crea una rete `2 → 3 → 2`, la allena e stampa le probabilità. I buffer di ArrayFire sono disposti per colonne.
-
-```c
-#include "models/MLP/MLP.h"
-
-void esempio_mlp(void){
-    int dimensioni[] = {2, 3, 2};
-    dim_t forma[] = {2, 2};
-    double dati_input[] = {0.2, 0.5, 0.8, 0.1};
-    double dati_target[] = {1.0, 0.0, 0.0, 1.0};
-    af_array input = NULL, target = NULL;
-    af_create_array(&input, dati_input, 2, forma, f64);
-    af_create_array(&target, dati_target, 2, forma, f64);
-
-    vector* modello = init_graph(&dimensioni[1], 2, input);
-    train_loop(CROSS_ENTROPY, target, modello, RELU, 10, 1);
-    node* output = forward_mlp(modello, RELU, SOFTMAX);
-    stampa_matrice(output->valore);
-
-    free_graph(modello);
-    af_release_array(input);
-    af_release_array(target);
-}
-```
 
 ## Transformer
 
@@ -96,13 +70,14 @@ void esempio_mlp(void){
 
 ```c
 transformer* init_transformer_graph(af_array input,
-                                    const int hidden_layers[], int n_hidden);
+                                    const int hidden_layers[], int n_hidden, int n_outputs);
 ```
 
 La funzione legge `d_model` dall'input e restituisce una struttura con:
 
 - `attention`: `[W_q, W_k, W_v, input, scala]`, dove i tre pesi sono `d_model × d_model` e `scala` è lo scalare `sqrt(d_model)`;
 - `mlp`: una MLP con dimensioni `[d_model, hidden_layers..., d_model]`. I suoi pesi e bias vengono inizializzati da `init_graph`;
+- `output_projection`: pesi e bias della proiezione da `d_model` a `n_outputs`, sempre presenti;
 - `layer_norm`: i due parametri `γ` delle RMSNorm, uno per ciascuna normalizzazione, di forma `1 × d_model` e inizializzati a 1.
 
 Il nodo input della MLP è inizialmente `NULL`: viene riempito dal forward con il risultato della prima normalizzazione. Per nessun layer nascosto, passa `NULL` e `0`. L'input e le dimensioni forniti devono essere validi.
@@ -120,17 +95,19 @@ Q = input × W_q       K = input × W_k       V = input × W_v
 attenzione = softmax((Q × Kᵀ) / sqrt(d_model)) × V
 H = RMSNorm(input + attenzione) ⊙ gamma1
 M = forward della MLP(H, RELU, RELU)
-output = softmax(RMSNorm(H + M) ⊙ gamma2)
+Z = RMSNorm(H + M) ⊙ gamma2
+output = softmax(Z × W_o + b_o)
 ```
 
-Nel compito A/B puoi distinguere le due softmax dalle dimensioni delle matrici.
+Nell'esperimento MNIST, le 16 patch sono rappresentate da 50 feature ciascuna.
 
-| Valore | Forma | Come leggere la riga del token `i` |
+| Valore | Forma | Come leggere la riga della patch `i` |
 | --- | --- | --- |
-| `Q`, `K`, `V` | `5 × 2` ciascuna | Tre proiezioni apprese dello stesso token |
-| `softmax(Q × Kᵀ / √2)` | `5 × 5` | Il valore in colonna `j` indica quanto pesa il token `j` per il token `i` |
-| `attenzione` | `5 × 2` | Somma delle cinque righe di `V`, pesate con i coefficienti della riga `i` |
-| `output` | `5 × 2` | Probabilità delle classi A e B per il token `i` |
+| `Q`, `K`, `V` | `16 × 50` ciascuna | Tre proiezioni apprese della stessa patch |
+| `softmax(Q × Kᵀ / √50)` | `16 × 16` | Il valore in colonna `j` indica quanto pesa la patch `j` per la patch `i` |
+| `attenzione` | `16 × 50` | Somma delle righe di `V`, pesate con i coefficienti della riga `i` |
+| `Z × W_o + b_o` | `16 × 10` | Dieci punteggi per patch prima della softmax. Il peso `W_o` ha forma `50 × 10` e il bias `b_o` ha forma `1 × 10`. |
+| `output` | `16 × 10` | Probabilità delle dieci cifre per la patch `i` |
 
 La prima somma residuale aggiunge all'attenzione le feature di partenza. La RMSNorm divide ogni riga per `sqrt(media(x²) + 1e-5)`, poi un prodotto elemento per elemento applica una scala allenabile per colonna. Il risultato `H` alimenta sia la MLP sia la seconda somma residuale. La seconda RMSNorm ha una propria scala. [Normalizzazione per riga](../normalization/norm.c)
 
@@ -145,30 +122,10 @@ void train_loop_transformer(loss_fun loss, const af_array inputs[],
                             transformer* model, int epochs);
 ```
 
-`train_transformer` esegue un forward sull'intero input del modello, calcola la `CROSS_ENTROPY` sull'output softmax, esegue il backward e aggiorna i parametri dell'attenzione, della MLP e delle RMSNorm con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, d_model]`.
+`train_transformer` esegue un forward sull'intero input del modello, calcola la `CROSS_ENTROPY` sull'output softmax, esegue il backward e aggiorna i parametri dell'attenzione, della MLP, delle RMSNorm e della proiezione finale con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, n_outputs]`.
 
-`train_loop_transformer` ripete questo passo per ogni coppia `inputs[i]` e `targets[i]` e per il numero di epoche indicato. Le sequenze sono percorse sempre nello stesso ordine; ogni sequenza è un passo di aggiornamento. Al termine ripristina l'input iniziale e libera il grafo temporaneo. Con zero epoche o nessuna sequenza non aggiorna i pesi, ma esegue comunque la pulizia del grafo. Il chiamante resta proprietario degli array passati. L'esempio eseguibile sulla maggioranza nelle sequenze A/B è descritto nel [README principale](../README.md#transformer-maggioranza-ab).
+`train_loop_transformer` ripete questo passo per ogni coppia `inputs[i]` e `targets[i]` e per il numero di epoche indicato. Le sequenze sono percorse sempre nello stesso ordine; ogni sequenza è un passo di aggiornamento. Al termine ripristina l'input iniziale e libera il grafo temporaneo. Con zero epoche o nessuna sequenza non aggiorna i pesi, ma esegue comunque la pulizia del grafo. Il chiamante resta proprietario degli array passati. L'esempio MNIST usa invece un ciclo nel `main` che chiama `train_transformer` per ogni immagine. I confronti sono descritti nel [README principale](../README.md#transformer-su-patch-mnist).
 
-### Esempio di Transformer
-
-```c
-#include "models/Transformer/Transformer.h"
-
-void esempio_transformer(void){
-    dim_t forma[] = {2, 3};  // Due token, tre feature
-    double dati[] = {1, 4, 2, 5, 3, 6};  // Per colonne
-    int nascosti[] = {8, 4};
-    af_array input = NULL;
-    af_create_array(&input, dati, 2, forma, f64);
-
-    transformer* modello = init_transformer_graph(input, nascosti, 2);
-    node* output = forward_transformer(modello);
-    stampa_matrice(output->valore);
-
-    free_transformer(modello);
-    af_release_array(input);
-}
-```
 
 ## Come leggere l'output del programma
 
@@ -193,44 +150,36 @@ Epoca 1/1
 
 Le righe `Training` e `Test` si riferiscono a insiemi diversi. I valori mostrati sono un esempio: dipendono dagli esempi, dalle epoche e dalla configurazione usata.
 
-### Output del Transformer su A e B
+### Output del Transformer su MNIST
 
-Con la configurazione iniziale, il programma allena il Transformer sul compito di maggioranza e stampa un riepilogo prima e dopo il training. Per esempio, dopo 1000 epoche può mostrare:
+Seleziona `MODEL_TRANSFORMER` in [main.c](../main.c). Un'esecuzione di verifica con un'epoca, 50 immagini di training e 20 di test si avvia con:
 
-```text
-Transformer: maggioranza A/B su 5 token | epoche: 1000
-MLP: 2 -> 4 -> 2
-Dopo il training:
-  Training: loss media 0.0005 | Transformer 120/120 token | solo token 86/120
-  B B A A A | maggioranza: A | predizioni: A A A A A
-  ...
-  Test: loss media 0.0010 | Transformer 40/40 token | solo token 24/40
+```bash
+make build
+./frame_work 1 50 20
 ```
 
-- `MLP: 2 -> 4 -> 2` indica due feature per token, quattro neuroni nascosti e due valori d'uscita per token: uno per la classe A e uno per la classe B.
-- `Training` e `Test` riportano rispettivamente i risultati sulle 24 sequenze usate per aggiornare i pesi e sulle 8 sequenze tenute fuori dal training. Ogni sequenza contiene 5 token: per questo i totali sono 120 e 40.
-- `Transformer 40/40 token` conta quante predizioni individuali coincidono con la maggioranza attesa. Il modello riceve tutta la sequenza e produce una matrice `5 × 2`: per ogni token ci sono le probabilità softmax di A e B. Il programma sceglie la classe più alta per ogni riga. Nella sequenza `B B A A A`, per esempio, prevale A e tutte e cinque le risposte corrette sono A.
-- `solo token 24/40` conta quanti token delle sequenze di test coincidono già con la maggioranza della rispettiva sequenza. È un termine di confronto per le predizioni del Transformer. utile per confrontare il risultato del modello con una risposta che copia la lettera presente in ogni posizione.
-
-
-- `loss media` è la cross entropy media sulle sequenze dell'insieme, calcolata sulle probabilità restituite da `forward_transformer`.
-
-I numeri possono cambiare se si modificano layer o epoche.
-
-Per la configurazione della stampa dei primi esempi, vedi il [README principale](../README.md#modulo-main-mlp-e-transformer). La MLP mostra l'immagine in forma testuale, l'input `1 × 784` e l'output `1 × 10` di probabilità; il Transformer mostra le lettere A/B e le matrici `5 × 2` di input e probabilità softmax. La stampa spiega anche le quattro dimensioni mostrate da ArrayFire, per esempio `[5 2 1 1]`.
-
-Per capire `solo token`, considera una sequenza del test. La maggioranza è A, quindi la risposta attesa è A in tutte le posizioni:
+Con la configurazione corrente e seed 42, un'esecuzione ha prodotto:
 
 ```text
-Sequenza in input:      B B A A A
-Risposta attesa:        A A A A A
-Token già corretti:     ✗ ✗ ✓ ✓ ✓   → solo token: 3/5
-Risposta Transformer:   A A A A A   → Transformer: 5/5
+Attenzione appresa | test 4/20 immagini (20.00%)
+Modello appreso con attenzione spenta | test 4/20 immagini (20.00%)
+Attenzione uniforme | test 4/20 immagini (20.00%)
+Patch indipendenti | test 4/20 immagini (20.00%)
 ```
 
-I tre token A coincidono con la maggioranza, mentre i due B sono diversi. Il conteggio `solo token 24/40` somma le coincidenze sulle otto sequenze di test. Il conteggio `Transformer 40/40` misura invece quante risposte del modello coincidono con la maggioranza.
+Ogni riga riporta un conteggio di **immagini**, non di patch. Per esempio, `4/20 immagini (20.00%)` indica quattro cifre riconosciute correttamente su venti immagini di test. Il numero di immagini effettive può essere inferiore al limite richiesto se il file ne contiene meno. Il programma stampa le righe nell'ordine mostrato, quando termina la valutazione di ciascuna condizione.
 
-Il Transformer riceve sempre l'intera sequenza di cinque token. `solo token` è un conteggio calcolato direttamente sulle lettere in input, utile per confrontare il risultato del modello con una risposta che copia la lettera presente in ogni posizione.
+Per classificare una singola immagine, il Transformer produce 16 righe di dieci probabilità, una per patch. Il programma somma le 16 probabilità di ciascuna cifra e sceglie la somma più alta.
+
+Le quattro righe confrontano tre modelli addestrati separatamente sullo stesso training set, nello stesso ordine e inizializzati con seed 42:
+
+- **Attenzione appresa** usa il Transformer completo, con proiezioni Q, K e V allenabili. È il risultato di riferimento.
+- **Modello appreso con attenzione spenta** valuta lo stesso modello della prima riga dopo aver azzerato V. Il confronto con la prima riga mostra quanto le sue predizioni dipendono dal contributo dell'attenzione.
+- **Attenzione uniforme** usa un modello addestrato separatamente con i pesi di Q e K azzerati. Ogni patch assegna a tutte le 16 patch lo stesso peso `1/16`; V resta allenabile. Il confronto con l'attenzione appresa misura l'effetto dei pesi di attenzione dipendenti dall'input in questa configurazione.
+- **Patch indipendenti** usa un terzo modello, con V azzerata prima di ogni passo di training e durante il test. Ogni patch viene elaborata separatamente e le probabilità vengono combinate nella predizione finale.
+
+I valori dell'esempio sono uguali: questa piccola prova verifica l'esecuzione e non evidenzia differenze di accuratezza. I risultati possono variare con dati, epoche e configurazione. Il [README principale](../README.md#transformer-su-patch-mnist) descrive i parametri predefiniti e l'obiettivo dell'esperimento.
 
 ## Memoria e durata dei risultati
 
@@ -245,7 +194,7 @@ Quando più parti di un modello condividono un grafo, tutti i nodi iniziali da c
 
 Il nodo restituito dal forward appartiene al grafo: non usarlo dopo una nuova chiamata che pulisce quel grafo o dopo la sua liberazione. Per conservare la matrice oltre quel momento, trattieni o copia il suo handle ArrayFire e rilascialo quando non serve più. `train_mlp`, `forward_mlp` e `train_loop` con almeno un'epoca possono invalidare i risultati precedenti della MLP.
 
-Per il Transformer usa `free_transformer`: pulisce il grafo collegato e libera i vettori di attenzione, MLP e normalizzazione e la struttura. Non liberare separatamente i vettori con `free_graph` quando i grafi sono collegati.
+Per il Transformer usa `free_transformer`: pulisce il grafo collegato e libera i vettori di attenzione, MLP, normalizzazione e proiezione finale e la struttura. Non liberare separatamente i vettori con `free_graph` quando i grafi sono collegati.
 
 ## Test e moduli collegati
 

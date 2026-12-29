@@ -30,15 +30,13 @@
 
 DeepLearning_FrameWork è un framework didattico in C nato per esplorare il funzionamento delle reti neurali, dalla costruzione del grafo computazionale al calcolo automatico dei gradienti e all'aggiornamento dei parametri. ArrayFire viene utilizzato per le operazioni sulle matrici.
 
-Il progetto comprende una **MLP** per classificare le cifre scritte a mano del dataset MNIST e una prima implementazione di **Transformer** con self-attention, applicata a un esempio che individua il simbolo prevalente nelle sequenze di A e B. Questi esempi permettono di osservare il training e valutare i risultati dei modelli.
+Il progetto classifica cifre MNIST con una MLP sui pixel e con un Transformer sulle patch di ogni immagine.
 
 Esempio di training della **MLP su MNIST**:
 
 ![Risultati del training e del test della MLP su MNIST](images/mlp-mnist-training.png)
 
-Esempio di training del **Transformer sulla maggioranza A/B**:
 
-![Risultati del Transformer sulle sequenze di A e B prima e dopo il training](images/transformer-maggioranza-ab.png)
 
 ## Setup ed esecuzione
 
@@ -142,7 +140,7 @@ Ogni immagine `28 × 28` viene trasformata in una riga di **784 feature**. I val
 
 ### Cosa succede all'avvio
 
-`make test` esegue i test separatamente e non avvia il training. `make build` compila soltanto. Con la configurazione corrente, `frame_work` avvia la MLP e mostra il primo input al termine del training. Puoi cambiare modello con `MODEL_TO_RUN` in `main.c`. La MLP richiede i file MNIST; il Transformer usa il dataset di maggioranza A/B incluso nel progetto.
+`make test` esegue la suite separatamente. `make build` compila il programma. La configurazione corrente avvia il Transformer. Entrambi i modelli richiedono i file MNIST.
 
 Se Windows non riesce a sovrascrivere `frame_work`, chiudi l'eventuale programma già in esecuzione prima di ricompilare.
 
@@ -152,7 +150,7 @@ Per seguire un passo di training, parti da una cifra MNIST. Il caricatore la tra
 
 | Per seguire il passaggio | Dove leggere |
 | --- | --- |
-| Da immagini e sequenze a matrici di input e target | [MNIST](data/mnist_loader.c) e [maggioranza A/B](data/majority_ab.c) |
+| Da immagini a matrici di input e target | [Loader MNIST](data/mnist_loader.c) |
 | Dai parametri alle predizioni | [MLP e Transformer](models/README.md) |
 | Da un'operazione ArrayFire a un nodo con i suoi operandi | [Grafo, vettori e memoria](container/README.md) |
 | Dal valore di un nodo alla sua attivazione o normalizzazione | [ReLU e softmax](activation_functions/activation_function.c) e [RMSNorm](normalization/norm.c) |
@@ -177,7 +175,7 @@ Indichiamo con `N` il numero di esempi, con `D` il numero di feature, con `H` i 
 
 La moltiplicazione della MLP è sempre scritta **`input * peso`**: l'input è a sinistra e il peso è a destra.
 
-Nel Transformer un input contiene una sequenza intera. Con cinque token A/B, `X` ha forma `5 × 2`. La matrice di attenzione è `5 × 5` perché ogni token assegna un peso a ciascuno dei cinque token. L’uscita torna a `5 × 2`, una distribuzione sulle classi A e B per posizione.
+Nel Transformer ogni immagine produce un input `16 × 50`, una matrice di attenzione `16 × 16` e un output `16 × 10` di probabilità per patch.
 
 ### Come preparare un input per ArrayFire
 
@@ -280,9 +278,9 @@ All'inizio di [main.c](main.c) cambia `MODEL_TO_RUN` e ricompila per scegliere:
 
 | Valore | Esecuzione |
 | --- | --- |
-| `MODEL_TRANSFORMER` | Transformer sulla maggioranza nelle sequenze A/B |
+| `MODEL_TRANSFORMER` | Transformer sulle patch MNIST |
 | `MODEL_MLP` | MLP sul dataset MNIST |
-| `MODEL_ENTRAMBI` | Prima MLP su MNIST, poi Transformer sulla maggioranza A/B |
+| `MODEL_ENTRAMBI` | Prima MLP su MNIST, poi Transformer sulle patch MNIST |
 
 Per stampare a fine training i primi input di training e le rispettive matrici di output, modifica anche questa impostazione in `main.c` e ricompila:
 
@@ -290,26 +288,29 @@ Per stampare a fine training i primi input di training e le rispettive matrici d
 #define PRINT_FIRST_INPUTS 1
 ```
 
-Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più esempi di quelli disponibili, vengono mostrati tutti quelli presenti. Con `MODEL_ENTRAMBI` l'impostazione si applica a ciascun modello.
+Imposta il valore a `0` per non stampare matrici aggiuntive. Se richiedi più esempi di quelli disponibili, vengono mostrati tutti quelli presenti. Questa opzione riguarda la MLP.
 
-### Transformer: maggioranza A/B
+### Transformer su patch MNIST
 
-Il dataset in [majority_ab.c](data/majority_ab.c) genera tutte le 32 sequenze di cinque token A/B. Ogni token è rappresentato da due feature: `A = [1, 0]`, `B = [0, 1]`. Per ogni posizione il target indica la maggioranza dell'intera sequenza: `[1, 0]` se prevale A, `[0, 1]` se prevale B. Per esempio, un token B deve produrre A in `A A A A B`, ma B in `A A B B B`: guardare solo il token corrente non basta.
+L’esperimento misura quanto lo scambio di informazioni tra patch aiuti a riconoscere una cifra e se imparare un peso diverso per ogni patch migliori il risultato rispetto a una media uniforme. Per verificare invece i calcoli del forward e i gradienti del backward, esegui `make test` e consulta i [grafi 6 e 8](tests/README.md#grafo-6-transformer).
 
-Il training usa 24 sequenze e il test usa le altre 8, senza ripetere una sequenza tra i due insiemi. Entrambi sono bilanciati tra maggioranza A e maggioranza B. Il test comprende i casi vicini alla soglia, con due o tre B.
+Ogni immagine viene divisa in 16 patch da 7 × 7 pixel. Ogni patch ha 50 feature. Le prime 49 sono i pixel della patch, la cinquantesima è la posizione della patch in ordine di lettura divisa per 15. Una proiezione finale porta le 50 feature a 10 classi. Il Transformer restituisce dieci probabilità per patch. Il training usa la cifra dell’immagine come target per ciascuna patch. Al test vince la cifra con la probabilità media più alta sulle 16 patch. L’accuratezza conta una predizione per immagine.
 
-Il programma inizializza una MLP interna con i layer indicati in `TRANSFORMER_HIDDEN_LAYERS` all'inizio di `main.c`: inizialmente `{4}`, cioè un layer nascosto da 4 neuroni. Per esempio, `{8, 4}` crea due layer nascosti; l'input e l'output restano di dimensione 2. Il seed è fissato per riprodurre l'esperimento.
+Il programma allena tre modelli con lo stesso seed iniziale (42), le stesse immagini nello stesso ordine e la stessa MLP interna. Valuta quattro condizioni sullo stesso insieme di test.
 
-Il training usa `TRANSFORMER_EPOCHS` epoche, inizialmente 1000. Il programma stampa struttura della MLP, loss media e token corretti per training e test, prima e dopo il training. Mostra inoltre le predizioni delle sequenze di test e una baseline che risponde con il solo token corrente. Con il seed e la configurazione iniziali, il test raggiunge 40/40 token corretti, contro 24/40 della baseline; risultati diversi sono possibili cambiando configurazione.
+| Condizione | Cosa misura |
+| --- | --- |
+| Attenzione appresa | Accuratezza del Transformer completo |
+| Attenzione uniforme | Con Q e K nulle durante il training ogni patch assegna peso `1/16` a ciascuna delle 16 patch, inclusa sé stessa. La proiezione V resta allenabile. Il confronto con il modello completo misura il vantaggio dei pesi di attenzione dipendenti dall’immagine. |
+| Patch indipendenti | V viene azzerata a ogni passo e durante il test. Le patch contribuiscono insieme solo al voto finale. |
+| Modello appreso con attenzione spenta | V viene azzerata dopo il training del modello completo. La variazione di accuratezza misura quanto le sue predizioni dipendono dal ramo di attenzione. |
 
-Quando in `main.c` è selezionato **solo il Transformer**, ricompila con `make build` e puoi indicare da riga di comando le epoche e, facoltativamente, le dimensioni dei layer nascosti:
+Con `MODEL_TRANSFORMER` gli argomenti sono epoche, limite di immagini di training e limite di immagini di test. I valori predefiniti sono 10 epoche, 1000 immagini di training e 200 di test. I dati provengono rispettivamente dai file MNIST `train` e `t10k`. La MLP interna segue le dimensioni `50 → 64 → 32 → 50`. I due strati nascosti si configurano con `TRANSFORMER_HIDDEN_LAYERS` in `main.c`.
 
 ```bash
-./frame_work 500
-./frame_work 1000 8 4
+make build
+./frame_work 10 1000 200
 ```
-
-Il secondo esempio esegue 1000 epoche con una MLP `2 → 8 → 4 → 2`. Tutte le dimensioni devono essere positive. Con `MODEL_ENTRAMBI`, gli argomenti della riga di comando sono riservati alla MLP su MNIST; cambia `TRANSFORMER_EPOCHS` e `TRANSFORMER_HIDDEN_LAYERS` in `main.c` per configurare il Transformer.
 
 ### MLP: MNIST
 
@@ -353,7 +354,6 @@ I test non sono nel main: `make test` li esegue senza avviare MNIST. I grafi e i
 
 ## Come leggere l'output
 
-Il [README dei modelli](models/README.md#come-leggere-loutput-del-programma) spiega le metriche e mostra esempi dell'output della MLP e del Transformer, inclusa la regola di confronto `solo token`.
 
 ## Modulo setup: Makefile e scripts
 
@@ -389,9 +389,8 @@ Per la durata dei risultati e la liberazione dei nodi, consulta le sezioni sulla
 
 ### Modelli e dati
 
-- Il Transformer usa una sola testa di self-attention e non implementa maschere o multi-head attention. Usa RMSNorm senza sottrazione della media. Nell'esempio A/B i token sono rappresentati da vettori fissi, senza embedding appreso.
+- Il Transformer usa una sola testa di self-attention e non implementa maschere o multi-head attention. Usa RMSNorm senza sottrazione della media.
 - Nell'implementazione attuale, `d_model` è sia il numero di feature per token in ingresso sia il numero di valori in uscita per token. Nell'esempio di classificazione, ogni valore in uscita corrisponde a una classe, quindi anche il numero di classi deve coincidere con `d_model`. Le due somme residuali richiedono matrici compatibili con `[token, d_model]`.
-- L'esempio A/B usa 24 sequenze per il training e 8 distinte per il test. Le sequenze di test sono permutazioni di configurazioni già presenti nel training, quindi il risultato non misura la generalizzazione a conteggi, lunghezze o distribuzioni nuove.
 - I cicli di training percorrono gli esempi e le sequenze nello stesso ordine a ogni epoca. Il programma MNIST carica l'intero input e il target in memoria.
 
 ### Copertura dei test
