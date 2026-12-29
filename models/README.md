@@ -159,25 +159,23 @@ make build
 ./frame_work 1 50 20
 ```
 
-Con la configurazione corrente e seed 42, un'esecuzione ha prodotto:
+Con seed 42, un'esecuzione precedente ha prodotto:
 
 ```text
 Attenzione appresa | test 4/20 immagini (20.00%)
 Modello appreso con attenzione spenta | test 4/20 immagini (20.00%)
 Attenzione uniforme | test 4/20 immagini (20.00%)
-Patch indipendenti | test 4/20 immagini (20.00%)
 ```
 
 Ogni riga riporta un conteggio di **immagini**, non di patch. Per esempio, `4/20 immagini (20.00%)` indica quattro cifre riconosciute correttamente su venti immagini di test. Il numero di immagini effettive può essere inferiore al limite richiesto se il file ne contiene meno. Il programma stampa le righe nell'ordine mostrato, quando termina la valutazione di ciascuna condizione.
 
 Per classificare una singola immagine, il Transformer produce 16 righe di dieci probabilità, una per patch. Il programma somma le 16 probabilità di ciascuna cifra e sceglie la somma più alta.
 
-Le quattro righe confrontano tre modelli addestrati separatamente sullo stesso training set, nello stesso ordine e inizializzati con seed 42:
+Le tre righe confrontano due modelli addestrati separatamente sullo stesso training set, nello stesso ordine e inizializzati con lo stesso seed (attualmente 16):
 
 - **Attenzione appresa** usa il Transformer completo, con proiezioni Q, K e V allenabili. È il risultato di riferimento.
 - **Modello appreso con attenzione spenta** valuta lo stesso modello della prima riga dopo aver azzerato V. Il confronto con la prima riga mostra quanto le sue predizioni dipendono dal contributo dell'attenzione.
 - **Attenzione uniforme** usa un modello addestrato separatamente con i pesi di Q e K azzerati. Ogni patch assegna a tutte le 16 patch lo stesso peso `1/16`; V resta allenabile. Il confronto con l'attenzione appresa misura l'effetto dei pesi di attenzione dipendenti dall'input in questa configurazione.
-- **Patch indipendenti** usa un terzo modello, con V azzerata prima di ogni passo di training e durante il test. Ogni patch viene elaborata separatamente e le probabilità vengono combinate nella predizione finale.
 
 I valori dell'esempio sono uguali: questa piccola prova verifica l'esecuzione e non evidenzia differenze di accuratezza. I risultati possono variare con dati, epoche e configurazione. Il [README principale](../README.md#transformer-su-patch-mnist) descrive i parametri predefiniti e l'obiettivo dell'esperimento.
 

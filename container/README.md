@@ -87,8 +87,8 @@ Indicando con `L` la loss, con `Y` il valore del nodo operazione e con `G = dL/d
 | `OP_SUM`, `Y = A + B` | `G`, propagato verso il primo padre `A` | Non viene riempito; nel caso della MLP il gradiente del bias `B` è calcolato visitando il nodo bias, sommando `G` sulle righe del batch |
 | `OP_TRANSPOSE`, `Y = Aᵀ` | Gradiente rispetto ad `A`: `Gᵀ` | Non usato |
 | `OP_RELU`, `Y = ReLU(A)` | Gradiente rispetto ad `A`: `G` moltiplicato elemento per elemento per la derivata di ReLU | Non usato |
-| `OP_RMSNORM`, `Y = RMSNorm(A)` | Gradiente rispetto ad `A`, ottenuto combinando `G` con la Jacobiana RMSNorm | Non usato |
-| `OP_SOFTMAX`, `Y = softmax(A)` | Gradiente rispetto ai logits `A`, ottenuto combinando `G` con la Jacobiana della softmax | Non usato |
+| `OP_RMSNORM`, `Y = RMSNorm(A)` | Gradiente rispetto ad `A`, calcolato direttamente da `A` e `G` senza costruire la Jacobiana | Non usato |
+| `OP_SOFTMAX`, `Y = softmax(A)` | Gradiente rispetto ai logits `A`, calcolato direttamente da `Y` e `G` senza costruire la Jacobiana | Non usato |
 | `OP_CROSS_ENTROPY`, `Y = L` | Gradiente della loss rispetto alle predizioni `A`: `-target / (N * A)`, con `N` numero di esempi | Non usato; il target è un argomento della loss, non un nodo padre |
 | `OP_NULL` | Per input, pesi e bias, gradiente rispetto al valore del nodo, secondo le ipotesi descritte sotto | Non usato per questi nodi |
 

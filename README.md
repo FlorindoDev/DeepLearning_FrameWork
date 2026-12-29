@@ -36,6 +36,9 @@ Esempio di training della **MLP su MNIST**:
 
 ![Risultati del training e del test della MLP su MNIST](images/mlp-mnist-training.png)
 
+Esempio di training della **Transformer su MNIST**:
+
+![Risultati del training e del test della MLP su MNIST](images/transformer-mnist-training.png)
 
 
 ## Setup ed esecuzione
@@ -229,13 +232,13 @@ Il [README di AutoGrad](autograd/README.md) illustra la visita del grafo e l'uso
 | `relu(x)` | `max(0, x)`, elemento per elemento |
 | `relu_derivative(x)` | `1` dove `x > 0`, altrimenti `0` |
 | `softmax(input, dim)` | Normalizza i valori lungo la dimensione scelta |
-| `softmax_derivative(P)` | La Jacobiana della softmax, una matrice per ogni esempio |
+| `softmax_derivative(P, G)` | Gradiente rispetto all'input della softmax, a partire dalle probabilità `P` e dal gradiente in arrivo `G` |
 
 La MLP usa `dim = 1`: la softmax normalizza le classi di ogni riga, in modo che le probabilità di ciascun esempio sommino a 1. Prima dell'esponenziale viene sottratto il massimo per migliorare la stabilità numerica.
 
-Per probabilità `P` di forma `[N, C]`, la Jacobiana ha forma `[N, C, C]` e ogni elemento è `J[i,j] = P[i] * (δ[i,j] - P[j])`.
+Per `P` e `G` di forma `[N, C]`, la derivata restituisce un array della stessa forma. Per ogni riga calcola `P ⊙ (G - somma(G ⊙ P))`: è il prodotto con la Jacobiana della softmax, calcolato direttamente senza costruire la matrice `[N, C, C]`.
 
-**Handle ArrayFire:** `softmax` rilascia l'handle che riceve. Se chiami la funzione direttamente e vuoi conservare l'input, passale una copia o un handle ottenuto con `af_retain_array`. `add_softmax` crea già una copia; `softmax_derivative` lascia valido il proprio input.
+**Handle ArrayFire:** `softmax` rilascia l'handle che riceve. Se chiami la funzione direttamente e vuoi conservare l'input, passale una copia o un handle ottenuto con `af_retain_array`. `add_softmax` crea già una copia; `softmax_derivative` lascia validi entrambi gli input e restituisce un nuovo array da rilasciare.
 
 ## Modulo loss
 
@@ -296,16 +299,15 @@ L’esperimento misura quanto lo scambio di informazioni tra patch aiuti a ricon
 
 Ogni immagine viene divisa in 16 patch da 7 × 7 pixel. Ogni patch ha 50 feature. Le prime 49 sono i pixel della patch, la cinquantesima è la posizione della patch in ordine di lettura divisa per 15. Una proiezione finale porta le 50 feature a 10 classi. Il Transformer restituisce dieci probabilità per patch. Il training usa la cifra dell’immagine come target per ciascuna patch. Al test vince la cifra con la probabilità media più alta sulle 16 patch. L’accuratezza conta una predizione per immagine.
 
-Il programma allena tre modelli con lo stesso seed iniziale (42), le stesse immagini nello stesso ordine e la stessa MLP interna. Valuta quattro condizioni sullo stesso insieme di test.
+Il programma allena due modelli con lo stesso seed iniziale (16), le stesse immagini nello stesso ordine e la stessa MLP interna. Valuta tre condizioni sullo stesso insieme di test.
 
 | Condizione | Cosa misura |
 | --- | --- |
 | Attenzione appresa | Accuratezza del Transformer completo |
 | Attenzione uniforme | Con Q e K nulle durante il training ogni patch assegna peso `1/16` a ciascuna delle 16 patch, inclusa sé stessa. La proiezione V resta allenabile. Il confronto con il modello completo misura il vantaggio dei pesi di attenzione dipendenti dall’immagine. |
-| Patch indipendenti | V viene azzerata a ogni passo e durante il test. Le patch contribuiscono insieme solo al voto finale. |
 | Modello appreso con attenzione spenta | V viene azzerata dopo il training del modello completo. La variazione di accuratezza misura quanto le sue predizioni dipendono dal ramo di attenzione. |
 
-Con `MODEL_TRANSFORMER` gli argomenti sono epoche, limite di immagini di training e limite di immagini di test. I valori predefiniti sono 10 epoche, 1000 immagini di training e 200 di test. I dati provengono rispettivamente dai file MNIST `train` e `t10k`. La MLP interna segue le dimensioni `50 → 64 → 32 → 50`. I due strati nascosti si configurano con `TRANSFORMER_HIDDEN_LAYERS` in `main.c`.
+Con `MODEL_TRANSFORMER` gli argomenti sono epoche, limite di immagini di training e limite di immagini di test. I valori predefiniti sono 5 epoche, 1000 immagini di training e 200 di test. I dati provengono rispettivamente dai file MNIST `train` e `t10k`. La MLP interna segue le dimensioni `50 → 64 → 32 → 50`. I due strati nascosti si configurano con `TRANSFORMER_HIDDEN_LAYERS` in `main.c`.
 
 ```bash
 make build

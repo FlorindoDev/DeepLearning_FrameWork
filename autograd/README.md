@@ -52,7 +52,7 @@ flowchart LR
 
 `backwards(foglie, target)` riceve il vettore dei nodi finali. Nel training la sola foglia passata alla funzione è la cross entropy, insieme allo stesso target usato nel forward.
 
-1. Il backward calcola `dL/dP` a partire da probabilità e target. La softmax combina questo gradiente con la propria Jacobiana, una matrice per riga.
+1. Il backward calcola `dL/dP` a partire da probabilità e target. La softmax usa una formula diretta per applicare la propria derivata a questo gradiente, senza costruire la Jacobiana.
 2. Ogni operazione raccoglie i contributi dei figli con `sum_child_gradients`. Per esempio, se `M2 = H × W2` riceve il gradiente `G`, salva `G × W2ᵀ` per `H` e `Hᵀ × G` per `W2`. Per un bias condiviso, il nodo bias somma i contributi sulle righe.
 3. Per stabilire l'ordine di visita, la funzione mantiene una coda separata dal vettore del chiamante. Dopo ogni operazione decrementa il contatore dei padri e ordina la coda per numero di contributi ancora attesi. Il flag `in_queue` evita inserimenti ripetuti.
 4. Alla fine della visita i contatori vengono azzerati. I gradienti restano nei nodi, dove SGD può leggerli prima della pulizia del grafo.
@@ -60,3 +60,5 @@ flowchart LR
 Per costruire la loss e recuperare i due gradienti del prodotto in C, segui [l'esempio completo](../container/README.md#esempio-di-utilizzo-dei-nodi). L'implementazione della visita e delle derivate locali si trova in [backpropagation.c](backpropagation.c).
 
 Ogni passo di training costruisce un nuovo grafo di operazioni. Prima di ripetere il forward, i modelli rilasciano gradienti e nodi temporanei del passo precedente.
+
+Per la softmax, indicando con `P` le probabilità e con `G` il gradiente in arrivo, il gradiente dei logits è `P ⊙ (G - somma(G ⊙ P))`, con la somma sulle colonne di ogni riga. Per RMSNorm, con input `X` e `r = sqrt(media(X²) + 1e-5)`, il gradiente è `G / r - X ⊙ media(G ⊙ X) / r³`, con le medie sulle feature di ogni riga. Anche questo calcolo evita di costruire la Jacobiana nel backward; `rms_norm_derivative` rimane disponibile separatamente per calcolarla e verificarla nei test.
