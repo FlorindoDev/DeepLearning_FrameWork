@@ -21,6 +21,8 @@ int main(void){
     test_transformer();
     test_transformer_loop();
     test_transformer_majority();
+    test_category("Grafo RMSNorm");
+    test_rms_graph();
     test_summary();
     return 0;
 }
