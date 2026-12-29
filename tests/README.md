@@ -228,7 +228,7 @@ Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `
 | Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD, ciclo sulle sequenze A/B e maggioranza su train/test separati |
 | Transformer post-norm | Gradienti dell'input, dell'attenzione, della MLP, di entrambi i `γ` e di `W_o` e `b_o` confrontati con differenze finite sul grafo completo |
 | RMSNorm | Loss e gradienti del grafo con due token e parametro allenabile confrontati con calcoli indipendenti e differenze finite |
-| Funzioni singole | ReLU e derivata, softmax e gradiente diretto confrontato con differenze finite, RMSNorm e Jacobiana, cross entropy e derivata, aggiornamento SGD |
+| Funzioni singole | ReLU e derivata, softmax e gradiente diretto confrontato con differenze finite, RMSNorm e gradiente diretto confrontato con differenze finite, cross entropy e derivata, aggiornamento SGD |
 | Mini-batch | Confronto con chiamate manuali a `train_mlp`, batch finale parziale, batch più grande del dataset e zero epoche |
 
 Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza assoluta è `2e-6` per i grafi MLP e `1e-6` per divisione e trasposta. Nei grafi MLP il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
