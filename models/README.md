@@ -50,8 +50,8 @@ Le dichiarazioni sono in [MLP.h](MLP/MLP.h).
 | `train_mlp(loss, target, graph, activation, output)` | Esegue forward, cross entropy, backward e aggiornamento di pesi e bias. La loss disponibile è `CROSS_ENTROPY`; per la classificazione usa `SOFTMAX` in uscita. |
 | `train_loop(loss, target, graph, activation, epochs, batch_size)` | Esegue `train_mlp` con `SOFTMAX` in uscita per ogni batch e ogni epoca, mantenendo l'ordine degli esempi. L'ultimo batch può essere più piccolo; al termine ripristina l'input completo e pulisce le operazioni dell'ultimo batch. Con `epochs <= 0` non esegue aggiornamenti. |
 | `_update_weights(graph)` | Aggiorna pesi e bias usando i gradienti già presenti e SGD con learning rate fisso `0.01`. `train_mlp` lo chiama già. |
-| `_clear_mlp(graph)` | Libera operazioni e gradienti raggiungibili dal modello, conservando nodi iniziali e valori. |
-| `_free_mlp(graph)` | Pulisce le operazioni e libera anche valori, nodi iniziali e vettore del modello. |
+
+La pulizia e la liberazione del grafo sono fornite dal modulo condiviso [graph_cleanup](../container/graph_cleanup.h), descritto nella sezione [Memoria e durata dei risultati](#memoria-e-durata-dei-risultati).
 
 Per `train_loop`, input e target devono avere lo stesso numero di righe; il target contiene le classi e `batch_size` deve essere positivo. Le righe percorrono il dataset nello stesso ordine a ogni epoca.
 
@@ -76,7 +76,7 @@ void esempio_mlp(void){
     node* output = forward_mlp(modello, RELU, SOFTMAX);
     stampa_matrice(output->valore);
 
-    _free_mlp(modello);
+    free_graph(modello);
     af_release_array(input);
     af_release_array(target);
 }
@@ -96,9 +96,10 @@ transformer* init_transformer_graph(af_array input,
 La funzione legge `d_model` dall'input e restituisce una struttura con:
 
 - `attention`: `[W_q, W_k, W_v, input, scala]`, dove i tre pesi sono `d_model × d_model` e `scala` è lo scalare `sqrt(d_model)`;
-- `mlp`: una MLP con dimensioni `[d_model, hidden_layers..., d_model]`. I suoi pesi e bias vengono inizializzati da `init_graph`.
+- `mlp`: una MLP con dimensioni `[d_model, hidden_layers..., d_model]`. I suoi pesi e bias vengono inizializzati da `init_graph`;
+- `layer_norm`: i due parametri `γ` delle RMSNorm, uno per ciascuna normalizzazione, di forma `1 × d_model` e inizializzati a 1.
 
-Il nodo input della MLP è inizialmente `NULL`: viene riempito dal forward con il valore dell'attenzione. Per nessun layer nascosto, passa `NULL` e `0`. L'input e le dimensioni forniti devono essere validi: questa inizializzazione non controlla gli argomenti o l'esito delle allocazioni.
+Il nodo input della MLP è inizialmente `NULL`: viene riempito dal forward con il risultato della prima normalizzazione. Per nessun layer nascosto, passa `NULL` e `0`. L'input e le dimensioni forniti devono essere validi: questa inizializzazione non controlla gli argomenti o l'esito delle allocazioni.
 
 ### Forward
 
@@ -111,10 +112,12 @@ La funzione pulisce le precedenti operazioni dell'attenzione e costruisce:
 ```text
 Q = input × W_q       K = input × W_k       V = input × W_v
 attenzione = softmax((Q × Kᵀ) / sqrt(d_model)) × V
-output = forward della MLP(attenzione, RELU, SOFTMAX)
+H = RMSNorm(input + attenzione) ⊙ gamma1
+M = forward della MLP(H, RELU, RELU)
+output = softmax(RMSNorm(H + M) ⊙ gamma2)
 ```
 
-La softmax dell'attenzione opera lungo le colonne di ogni riga. L'output dell'attenzione ha forma `[token, d_model]` ed è collegato al nodo input della MLP, così il backward può attraversare entrambi i grafi. `forward_transformer` chiama `forward_mlp` con ReLU nei layer nascosti e softmax all'uscita. Il nodo restituito appartiene al grafo della MLP e viene invalidato dal successivo forward, training o dalla liberazione del modello.
+La softmax dell'attenzione opera lungo le colonne di ogni riga. Dopo l'attenzione e dopo la MLP sono presenti una connessione residuale e una RMSNorm; il risultato della prima normalizzazione è collegato all'input della MLP. La softmax finale produce l'output `[token, d_model]`. Il nodo restituito appartiene al grafo e viene invalidato dal successivo forward, training o dalla liberazione del modello.
 
 ### Training
 
@@ -125,7 +128,7 @@ void train_loop_transformer(loss_fun loss, const af_array inputs[],
                             transformer* model, int epochs);
 ```
 
-`train_transformer` esegue un forward sull'intero input del modello, calcola la `CROSS_ENTROPY` sull'output softmax, esegue il backward e aggiorna i pesi dell'attenzione e della MLP con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, d_model]`.
+`train_transformer` esegue un forward sull'intero input del modello, calcola la `CROSS_ENTROPY` sull'output softmax, esegue il backward e aggiorna i parametri dell'attenzione, della MLP e delle RMSNorm con SGD e learning rate `0.01`. Il `target` deve avere la stessa forma dell'output, `[token, d_model]`.
 
 `train_loop_transformer` ripete questo passo per ogni coppia `inputs[i]` e `targets[i]` e per il numero di epoche indicato. Le sequenze sono percorse sempre nello stesso ordine; ogni sequenza è un passo di aggiornamento. Al termine ripristina l'input iniziale e libera il grafo temporaneo. Con zero epoche o nessuna sequenza non aggiorna i pesi, ma esegue comunque la pulizia del grafo. Il chiamante resta proprietario degli array passati. L'esempio eseguibile sulla maggioranza nelle sequenze A/B è descritto nel [README principale](../README.md#transformer-maggioranza-ab).
 
@@ -152,7 +155,7 @@ void esempio_transformer(void){
 
 ### Limiti del Transformer
 
-L'implementazione attuale non aggiunge multi-head attention, maschere, connessioni residue o normalizzazione dei layer. Le verifiche numeriche del training coprono il caso descritto nel [README dei test](../tests/README.md), non tutti i possibili grafi e dati.
+L'implementazione attuale non aggiunge multi-head attention o maschere. Usa RMSNorm, non la LayerNorm con sottrazione della media. Le verifiche numeriche del training coprono il caso descritto nel [README dei test](../tests/README.md), non tutti i possibili grafi e dati.
 
 ## Come leggere l'output del programma
 
@@ -214,11 +217,18 @@ La regola copia ciascun token nella posizione corrispondente; i primi due risult
 
 ## Memoria e durata dei risultati
 
+Le funzioni condivise in [graph_cleanup.c](../container/graph_cleanup.c) gestiscono la pulizia dei grafi della MLP e del Transformer:
+
+- `clear_graph(graph)` libera le operazioni temporanee raggiungibili dai nodi del vettore, rilascia i gradienti e i collegamenti e resetta lo stato del backward, conservando i nodi nel vettore e i loro valori.
+- `free_graph(graph)` esegue la stessa pulizia e libera anche i nodi conservati, i loro valori e il vettore allocato dinamicamente.
+
+Quando più parti di un modello condividono un grafo, tutti i nodi iniziali da conservare devono essere inclusi nel vettore passato a `clear_graph`. Il Transformer li raccoglie prima della pulizia.
+
 `init_graph` e `init_transformer_graph` trattengono un proprio handle dell'input: il chiamante deve comunque rilasciare quello originale. I target passati al training restano di proprietà del chiamante.
 
 Il nodo restituito dal forward appartiene al grafo: non usarlo dopo una nuova chiamata che pulisce quel grafo o dopo la sua liberazione. Per conservare la matrice oltre quel momento, trattieni o copia il suo handle ArrayFire e rilascialo quando non serve più. `train_mlp`, `forward_mlp` e `train_loop` con almeno un'epoca possono invalidare i risultati precedenti della MLP.
 
-Per il Transformer usa `free_transformer`: pulisce il grafo collegato e libera entrambi i vettori e la struttura. Non liberare separatamente i vettori con `_free_mlp` quando i grafi sono collegati.
+Per il Transformer usa `free_transformer`: pulisce il grafo collegato e libera i vettori di attenzione, MLP e normalizzazione e la struttura. Non liberare separatamente i vettori con `free_graph` quando i grafi sono collegati.
 
 ## Test e moduli collegati
 

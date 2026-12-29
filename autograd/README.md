@@ -48,4 +48,4 @@ flowchart LR
 - Il backward del prodotto usa il primo e il secondo padre nell'ordine della moltiplicazione. La propagazione ai nodi input, peso e bias fa ancora ipotesi sulla loro posizione: non è garantita per qualsiasi grafo arbitrario.
 - La somma e il calcolo del bias seguono la struttura `ingresso + bias` della MLP; non coprono ogni caso di broadcasting.
 - L'accumulo tenta di sommare contributi quando un nodo ha più figli, ma la visita ricorsiva non garantisce ancora l'ordine corretto per tutti i grafi con rami condivisi. Il supporto a DAG arbitrari e a più loss va verificato prima dell'uso.
-- I gradienti nei nodi vanno azzerati o liberati prima di ricominciare un nuovo passo; la MLP lo fa con `_clear_mlp`.
+- I gradienti nei nodi vanno azzerati o liberati prima di ricominciare un nuovo passo; la MLP lo fa con `clear_graph`.

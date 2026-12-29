@@ -12,6 +12,8 @@ Per inizializzare e usare MLP e Transformer, consulta il [README dei modelli](..
 - [Grafi 3 e 4: divisione e trasposta](#grafi-3-e-4-divisione-e-trasposta)
 - [Grafo 5: prodotto al denominatore](#grafo-5-prodotto-al-denominatore)
 - [Grafo 6: Transformer](#grafo-6-transformer)
+- [Grafo 7: RMSNorm con parametro allenabile](#grafo-7-rmsnorm-con-parametro-allenabile)
+- [Grafo 8: Transformer con post-norm](#grafo-8-transformer-con-post-norm)
 - [Cosa viene controllato](#cosa-viene-controllato)
 - [File dei test](#file-dei-test)
 
@@ -114,7 +116,7 @@ flowchart LR
 
 ## Grafo 6: Transformer
 
-Il grafo usa due token, due feature e pesi fissati. La MLP illustrata non ha layer nascosti e termina con softmax; durante il training si aggiunge la cross entropy. Le frecce indicano i nodi collegati nel grafo:
+Il test originario usa due token, due feature e pesi fissati. Il diagramma mostra l'architettura precedente all'aggiunta delle connessioni residuali e delle normalizzazioni; il grafo aggiornato è descritto nel grafo 8. La MLP illustrata non ha layer nascosti e termina con softmax; durante il training si aggiunge la cross entropy.
 
 ```mermaid
 flowchart LR
@@ -144,6 +146,64 @@ flowchart LR
 
 Il test confronta struttura e valori intermedi con calcoli indipendenti in C. Un secondo test confronta i gradienti con differenze finite e verifica gli aggiornamenti SGD; controlla anche una MLP con un layer nascosto.
 
+## Grafo 7: RMSNorm con parametro allenabile
+
+Il grafo usa due token, tre feature e due classi. Normalizza ogni token e moltiplica il risultato per il parametro allenabile `γ` di forma `1 × 3`. Un vettore di uni replica `γ` sui due token tramite un prodotto matriciale, creando una matrice `2 × 3` per il prodotto elemento per elemento.
+
+```mermaid
+flowchart LR
+    X["X: input 2×3"] --> H["H = X × W: 2×3"]
+    W["W: peso 3×3"] --> H
+    H --> N["N = RMSNorm(H): 2×3"]
+    U["Uni: 2×1"] --> G["G = Uni × γ: 2×3"]
+    GAMMA["γ: parametro 1×3"] --> G
+    N --> S["S = N ⊙ G: 2×3"]
+    G --> S
+    S --> Z["Z = S × V: 2×2"]
+    V["V: peso 3×2"] --> Z
+    Z --> P["softmax"]
+    P --> L["cross entropy"]
+    T["target"] -. "argomento della loss" .-> L
+```
+
+Il test confronta la loss con un calcolo indipendente in C e verifica tramite differenze finite i gradienti di `γ`, `V`, dell'ingresso della RMSNorm, di `W` e di `X`. Il nodo RMSNorm viene creato con `add_activation`: il test non verifica il percorso `add_op(..., OP_RMSNORM)`.
+
+## Grafo 8: Transformer con post-norm
+
+Il test usa due token, due feature e una MLP con un layer nascosto di tre neuroni. Le due RMSNorm hanno parametri `γ` distinti, entrambi di forma `1 × 2`.
+
+```mermaid
+flowchart LR
+    X["X: input 2×2"] --> Q["Q = X × Wq"]
+    X --> K["K = X × Wk"]
+    X --> V["V = X × Wv"]
+    WQ["Wq"] --> Q
+    WK["Wk"] --> K
+    WV["Wv"] --> V
+    K --> KT["K trasposta"]
+    Q --> SCORE["Q × Kᵀ / √2"]
+    KT --> SCORE
+    SCORE --> ATTSM["softmax attenzione"]
+    ATTSM --> ATT["attenzione = P × V"]
+    V --> ATT
+    X --> R1["residuo: X + attenzione"]
+    ATT --> R1
+    R1 --> N1["RMSNorm × γ1"]
+    G1["γ1: 1×2"] --> N1
+    N1 --> IM["input MLP"]
+    IM --> H["ReLU: 2 → 3"]
+    H --> O["ReLU: 3 → 2"]
+    N1 --> R2["residuo: N1 + MLP"]
+    O --> R2
+    R2 --> N2["RMSNorm × γ2"]
+    G2["γ2: 1×2"] --> N2
+    N2 --> P["softmax"]
+    P --> L["cross entropy"]
+    Y["target"] -. "argomento della loss" .-> L
+```
+
+Il test confronta con differenze finite i gradienti dell'input, dei pesi `Wq`, `Wk`, `Wv`, dei pesi e bias della MLP e di entrambi i `γ`. Le differenze finite sono calcolate sulla loss del forward completo, perturbando un elemento alla volta.
+
 ## Cosa viene controllato
 
 | Controllo | Come viene verificato |
@@ -154,7 +214,9 @@ Il test confronta struttura e valori intermedi con calcoli indipendenti in C. Un
 | Divisione e trasposta | Forward, gradienti locali e gradienti degli ingressi confrontati con differenze finite, per entrambi gli ordini dei padri |
 | Operazioni annidate | Divisione per un prodotto e gradienti di tutti e tre gli ingressi confrontati con differenze finite |
 | Transformer | Struttura e valori del forward, gradienti confrontati con differenze finite, aggiornamento SGD, ciclo sulle sequenze A/B e maggioranza su train/test separati |
-| Funzioni singole | ReLU e derivata, softmax e Jacobiana, cross entropy e derivata, aggiornamento SGD |
+| Transformer post-norm | Gradienti dell'input, dell'attenzione, della MLP e di entrambi i `γ` confrontati con differenze finite sul grafo completo |
+| RMSNorm | Loss e gradienti del grafo con due token e parametro allenabile confrontati con calcoli indipendenti e differenze finite |
+| Funzioni singole | ReLU e derivata, softmax e Jacobiana, RMSNorm e Jacobiana, cross entropy e derivata, aggiornamento SGD |
 | Mini-batch | Confronto con chiamate manuali a `train_mlp`, batch finale parziale, batch più grande del dataset e zero epoche |
 
 Per il confronto numerico dei gradienti si usa `epsilon = 1e-6`; la tolleranza assoluta è `2e-6` per i grafi MLP e `1e-6` per divisione e trasposta. Nei grafi MLP il batch contiene due esempi; le matrici di input hanno una riga per esempio e una colonna per feature. I valori sono scelti lontano da zero negli ingressi della ReLU, così la differenza finita non attraversa il punto in cui la derivata non è definita.
@@ -181,3 +243,5 @@ Per il significato della baseline, vedi il [README dei modelli](../models/README
 | `test_operations.c` | Attivazioni, loss, loro derivate e SGD |
 | `test_batches.c` | Training a mini-batch |
 | `test_transformer.c` | Grafo, forward, backward e aggiornamento dei pesi del Transformer |
+| `test_rms_graph.c` | Grafo con RMSNorm e parametro allenabile, forward e gradienti numerici |
+| `test_transformer_backward.c` | Backward del Transformer con due residuali e RMSNorm, confrontato con differenze finite |
