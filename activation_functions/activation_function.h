@@ -13,9 +13,10 @@
     */
     af_array softmax(af_array input, int dim);
 
-    // Predizioni softmax f64: un campione per riga, classi sulle colonne (dim=1).
-    // Restituisce [campioni, classi, classi]: risultato[n, i, j] = d s[n,i] / d x[n,j].
-    // L'input resta valido; il chiamante rilascia il risultato. NULL in caso di errore.
-    af_array softmax_derivative(af_array predizioni);
+    // Predizioni softmax e gradiente in arrivo: [campioni, classi], con softmax per riga.
+    // Restituisce il gradiente rispetto all'input della softmax, con la stessa forma
+    // e lo stesso tipo del gradiente in arrivo, senza costruire la Jacobiana.
+    // Gli input restano validi; il chiamante rilascia il risultato.
+    af_array softmax_derivative(af_array predizioni, af_array gradiente_loss);
 
 #endif

@@ -8,7 +8,6 @@
 
 static void _weight_node_gradient(node* cur_node);
 static void _input_node_gradient(node* cur_node);
-static af_array _softmax_gradient_helper(af_array predizioni, af_array gradiente_loss);
 
 /*
 ################################################################
@@ -233,27 +232,61 @@ void sum_gradient(node* cur_node){
 
 void rms_norm_gradient(node* cur_node){
 
-    af_array gradiente =  sum_child_gradients(cur_node);
+    // x: valori ricevuti dalla RMSNorm
+    // g: gradiente che arriva dal nodo successivo
+    af_array x = head_values(cur_node->fathers);
+    af_array g = sum_child_gradients(cur_node);
 
-    af_array jacobiana = rms_norm_derivative(head_values(cur_node->fathers));
-    af_array convertita = 0, jacobiana_batch = 0, gradiente_batch = 0;
-    af_array prodotto = 0, risultato = 0;
     af_dtype tipo;
-    af_get_type(&tipo, gradiente);
-    af_cast(&convertita, jacobiana, tipo);
-    af_reorder(&jacobiana_batch, convertita, 1, 2, 0, 3);
-    af_reorder(&gradiente_batch, gradiente, 2, 1, 0, 3);
-    af_matmul(&prodotto, gradiente_batch, jacobiana_batch, AF_MAT_NONE, AF_MAT_NONE);
-    af_reorder(&risultato, prodotto, 2, 1, 0, 3);
+    af_get_type(&tipo, g);
 
-    af_release_array(jacobiana);
-    af_release_array(convertita);
-    af_release_array(jacobiana_batch);
-    af_release_array(gradiente_batch);
-    af_release_array(prodotto);
-    af_release_array(gradiente);
+    af_array x_convertito = NULL;
+    af_array quadrati = NULL, media_quadrati = NULL;
+    af_array epsilon = NULL, somma = NULL, r = NULL;
+    af_array gx = NULL, media_gx = NULL;
+    af_array r_quadrato = NULL, r_cubo = NULL;
+    af_array primo_termine = NULL, secondo_termine = NULL;
+    af_array prodotto = NULL, risultato = NULL;
+
+    dim_t dimensione = 1;
+
+    af_cast(&x_convertito, x, tipo);
+
+    af_mul(&quadrati, x_convertito, x_convertito, false);
+    af_mean(&media_quadrati, quadrati, 1);
+    af_constant(&epsilon, 1e-5, 1, &dimensione, tipo);
+    af_add(&somma, media_quadrati, epsilon, true);
+    af_sqrt(&r, somma);
+
+    af_mul(&gx, g, x_convertito, false);
+    af_mean(&media_gx, gx, 1);
+
+    af_div(&primo_termine, g, r, true);
+
+    af_mul(&r_quadrato, r, r, false);
+    af_mul(&r_cubo, r_quadrato, r, false);
+    af_mul(&prodotto, x_convertito, media_gx, true);
+    af_div(&secondo_termine, prodotto, r_cubo, true);
+
+    // gradiente_x = primo termine - secondo termine.
+    af_sub(&risultato, primo_termine, secondo_termine, false);
+
     cur_node->gradiente_input_1 = risultato;
 
+    af_release_array(x_convertito);
+    af_release_array(g);
+    af_release_array(quadrati);
+    af_release_array(media_quadrati);
+    af_release_array(epsilon);
+    af_release_array(somma);
+    af_release_array(r);
+    af_release_array(gx);
+    af_release_array(media_gx);
+    af_release_array(r_quadrato);
+    af_release_array(r_cubo);
+    af_release_array(primo_termine);
+    af_release_array(prodotto);
+    af_release_array(secondo_termine);
 }
 
 void activation_fun_gradient(node* cur_node,af_array (*fun)(af_array)){
@@ -271,7 +304,7 @@ void activation_fun_gradient(node* cur_node,af_array (*fun)(af_array)){
 
 void softmax_gradient(node* cur_node){
     af_array gradeinte_child = sum_child_gradients(cur_node);
-    af_array gradiente = _softmax_gradient_helper(cur_node->valore, gradeinte_child);
+    af_array gradiente = softmax_derivative(cur_node->valore, gradeinte_child);
     af_release_array(gradeinte_child);
     cur_node->gradiente_input_1 = gradiente;
 }
@@ -362,28 +395,4 @@ static void _weight_node_gradient(node* cur_node){
 
 static void _input_node_gradient(node* cur_node){
     cur_node->gradiente_input_1 = sum_child_gradients(cur_node);
-}
-
-static af_array _softmax_gradient_helper(af_array predizioni, af_array gradiente_loss){
-    af_array derivata = softmax_derivative(predizioni);
-    af_array convertita = 0, derivate_batch = 0, gradiente_batch = 0;
-    af_array prodotto = 0, risultato = 0;
-    af_dtype tipo;
-    af_get_type(&tipo, gradiente_loss);
-    af_cast(&convertita, derivata, tipo);
-
-    // [campioni, i, j] -> [i, j, campioni].
-    af_reorder(&derivate_batch, convertita, 1, 2, 0, 3);
-    // [campioni, i] -> [1, i, campioni].
-    af_reorder(&gradiente_batch, gradiente_loss, 2, 1, 0, 3);
-    af_matmul(&prodotto, gradiente_batch, derivate_batch, AF_MAT_NONE, AF_MAT_NONE);
-    // [1, j, campioni] -> [campioni, j].
-    af_reorder(&risultato, prodotto, 2, 1, 0, 3);
-
-    af_release_array(derivata);
-    af_release_array(convertita);
-    af_release_array(derivate_batch);
-    af_release_array(gradiente_batch);
-    af_release_array(prodotto);
-    return risultato;
 }

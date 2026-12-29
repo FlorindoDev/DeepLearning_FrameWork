@@ -49,7 +49,7 @@ void test_operations(void){
     af_release_array(output); af_release_array(derivative); af_release_array(input);
     test_pass("4 valori, inclusi numeri negativi e zero.");
 
-    test_begin("Softmax e Jacobiana");
+    test_begin("Softmax e gradiente");
     const double scores[] = {1, 2, 2, 0};
     const double targets[] = {1, 0, 0, 1};
     double p0 = 1.0 / (1.0 + exp(1.0));
@@ -58,20 +58,34 @@ void test_operations(void){
     double expected_ce[] = {-1.0/(2*p0), 0, 0, -1.0/(2*(1-p1))};
     double expected_loss = -(log(p0) + log(1-p1)) / 2;
     af_array probabilities = softmax(test_array(scores, 2, 2), 1);
-    af_array jacobian = softmax_derivative(probabilities);
     test_array_close(probabilities, expected_p, 2, 2, "softmax");
+    const double incoming[] = {1.0, -0.5, -2.0, 3.0};
+    af_array incoming_gradient = test_array(incoming, 2, 2);
+    af_array softmax_gradient = softmax_derivative(probabilities, incoming_gradient);
+    test_assert(softmax_gradient != NULL, "creazione gradiente softmax");
     dim_t dims[4];
-    test_assert(af_get_dims(&dims[0], &dims[1], &dims[2], &dims[3], jacobian) == AF_SUCCESS, "forma Jacobiana");
-    test_assert(dims[0] == 2 && dims[1] == 2 && dims[2] == 2, "forma Jacobiana");
-    double actual_j[8];
-    test_assert(af_get_data_ptr(actual_j, jacobian) == AF_SUCCESS, "lettura Jacobiana");
-    for(int n = 0; n < 2; n++) for(int i = 0; i < 2; i++) for(int j = 0; j < 2; j++){
-        double expected = expected_p[n + 2*i] * ((i == j ? 1.0 : 0.0) - expected_p[n + 2*j]);
-        test_close(actual_j[n + 2*i + 4*j], expected, TEST_TOLERANCE, "Jacobiana softmax");
+    test_assert(af_get_dims(&dims[0], &dims[1], &dims[2], &dims[3], softmax_gradient) == AF_SUCCESS &&
+                dims[0] == 2 && dims[1] == 2 && dims[2] == 1 && dims[3] == 1,
+                "forma gradiente softmax");
+    double actual[4];
+    test_assert(af_get_data_ptr(actual, softmax_gradient) == AF_SUCCESS, "lettura gradiente softmax");
+    for(int n = 0; n < 2; n++) for(int j = 0; j < 2; j++){
+        double plus[] = {scores[n], scores[n + 2]};
+        double minus[] = {scores[n], scores[n + 2]};
+        plus[j] += h;
+        minus[j] -= h;
+        double ep0 = exp(plus[0]), ep1 = exp(plus[1]);
+        double em0 = exp(minus[0]), em1 = exp(minus[1]);
+        double fp = (incoming[n] * ep0 + incoming[n + 2] * ep1) / (ep0 + ep1);
+        double fm = (incoming[n] * em0 + incoming[n + 2] * em1) / (em0 + em1);
+        test_close(actual[n + 2*j], (fp - fm) / (2*h), 1e-6, "gradiente softmax");
     }
-    test_micro("Jacobiana softmax: tutti gli 8 valori");
-    af_release_array(jacobian);
-    test_pass("Probabilità e 8 valori della Jacobiana per 2 esempi.");
+    test_array_close(probabilities, expected_p, 2, 2, "predizioni softmax invariate");
+    test_array_close(incoming_gradient, incoming, 2, 2, "gradiente in arrivo invariato");
+    test_micro("Gradiente softmax confrontato con differenze finite");
+    af_release_array(softmax_gradient);
+    af_release_array(incoming_gradient);
+    test_pass("Probabilità e gradiente per 2 esempi.");
 
     test_begin("Cross entropy e derivata");
     af_array target = test_array(targets, 2, 2);

@@ -60,32 +60,35 @@ af_array softmax(af_array input, int dim){
 
 }
 
-af_array softmax_derivative(af_array predizioni){
-    if (predizioni == NULL) return NULL;
+af_array softmax_derivative(af_array predizioni, af_array gradiente_loss){
 
-    dim_t dims[4];
+    af_array predizioni_convertite = NULL;
+    af_array prodotto = NULL;
+    af_array somma = NULL;
+    af_array differenza = NULL;
+    af_array risultato = NULL;
+
     af_dtype tipo;
-    af_get_dims(&dims[0], &dims[1], &dims[2], &dims[3], predizioni);
-    af_get_type(&tipo, predizioni); 
+    af_get_type(&tipo, gradiente_loss);
+    af_cast(&predizioni_convertite, predizioni, tipo);
 
+    // prodotto = g × s
+    af_mul(&prodotto, gradiente_loss, predizioni_convertite, false);
 
+    // somma = somma(g × s) su ogni riga
+    af_sum(&somma, prodotto, 1);
 
-    af_array identita = 0, delta = 0, predizioni_j = 0;
-    af_array differenze = 0, risultato = 0;
-    dim_t forma_identita[] = {dims[1], dims[1]};
-    dim_t forma_delta[] = {1, dims[1], dims[1]};
+    // differenza = g − somma(g × s)
+    // true permette di applicare la somma a ogni colonna della riga.
+    af_sub(&differenza, gradiente_loss, somma, true);
 
-    // risultato[n, i, j] = predizioni[n, i] * (delta[i, j] - predizioni[n, j]).
-    af_identity(&identita, 2, forma_identita, tipo);
-    af_moddims(&delta, identita, 3, forma_delta);
-    af_reorder(&predizioni_j, predizioni, 0, 2, 1, 3);
-    af_sub(&differenze, delta, predizioni_j, true);
-    af_mul(&risultato, predizioni, differenze, true);
-    
-    af_release_array(identita);
-    af_release_array(delta);
-    af_release_array(predizioni_j);
-    af_release_array(differenze);
+    // risultato = s × (g − somma(g × s))
+    af_mul(&risultato, predizioni_convertite, differenza, false);
+
+    af_release_array(predizioni_convertite);
+    af_release_array(prodotto);
+    af_release_array(somma);
+    af_release_array(differenza);
 
     return risultato;
 }
